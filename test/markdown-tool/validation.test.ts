@@ -77,8 +77,8 @@ const cases: Case[] = [
   },
   // 4: the fragment of a read path.
   {
-    name: "read refuses a fragment that is not a heading id",
-    params: { action: "read", path: "a.md#1x" },
+    name: "read refuses a fragment outside the slug alphabet",
+    params: { action: "read", path: "a.md#x y" },
     error: "path fragment must be a heading id",
   },
   {

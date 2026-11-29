@@ -564,24 +564,68 @@ export function withoutIdAttribute(text: string): string {
   return idAttributeOf(text)?.bare ?? text;
 }
 
-/** A GitHub-style slug of a heading's text, without its id attribute (specs/markdown-tool.md#parsing). */
+/** A code span of a heading text: the text between two backticks (specs/markdown-tool.md#parsing). */
+const CODE_SPAN = /`([^`]*)`/;
+
+/**
+ * A heading's formed slug (specs/markdown-tool.md#parsing): the text of each code span kept as
+ * written, emphasis markers stripped outside code spans, lowercased, reduced to Unicode letters
+ * and numbers, `_`, `-`, and single `-` for runs of spaces, hyphen runs collapsed, and leading
+ * and trailing `-` removed — a deliberate departure from GitHub's anchor, which keeps them.
+ */
 export function slugOf(text: string): string {
   const bare = withoutIdAttribute(text);
-  // keep inline code text, drop the backticks
-  let s = bare.replace(/`([^`]*)`/g, "$1");
-  // strip emphasis markers
-  s = s.replace(/[*_]/g, "");
-  // lowercase
-  s = s.toLowerCase();
-  // remove chars other than letters, digits, spaces, -, _
-  s = s.replace(/[^\p{L}\p{N} _-]/gu, "");
-  // collapse space runs to one -
-  s = s.replace(/\s+/g, "-");
-  // collapse repeated -
-  s = s.replace(/-+/g, "-");
-  // trim leading/trailing -
-  s = s.replace(/^-+|-+$/g, "");
-  return s;
+  // Odd pieces are code-span text, kept as written; even pieces lose their emphasis markers.
+  const pieces = bare.split(CODE_SPAN);
+  let formed = "";
+  for (let index = 0; index < pieces.length; index += 1) {
+    const piece = pieces[index] ?? "";
+    formed += index % 2 === 1 ? piece : piece.replace(/[*_]/g, "");
+  }
+  formed = formed.toLowerCase();
+  formed = formed.replace(/[^\p{L}\p{N} _-]/gu, "");
+  formed = formed.replace(/\s+/g, "-");
+  formed = formed.replace(/-+/g, "-");
+  formed = formed.replace(/^-+|-+$/g, "");
+  return formed;
+}
+
+/** The slug allocation of a document: each section's slug and every issued string (specs/markdown-tool.md#parsing). */
+export interface SlugAllocation {
+  /** The slug each section is issued, by section index; absent when its formed slug is empty. */
+  bySection: ReadonlyMap<number, string>;
+  /** Every issued string: the id of each id attribute first, then the slugs in document order. */
+  issued: ReadonlySet<string>;
+}
+
+/** The allocation computed per model, remembered as long as the model lives. */
+const allocations = new WeakMap<DocModel, SlugAllocation>();
+
+/**
+ * The slug allocation of a document, computed once per model (specs/markdown-tool.md#parsing):
+ * the id of every id attribute is issued first, then each heading in document order holds the
+ * first of its formed slug, `<slug>-1`, `<slug>-2`, … no issued string holds.
+ */
+export function slugAllocation(model: DocModel): SlugAllocation {
+  const known = allocations.get(model);
+  if (known !== undefined) return known;
+  const issued = new Set<string>();
+  for (const section of model.sections) {
+    const id = idAttributeOf(section.text)?.id;
+    if (id !== undefined) issued.add(id);
+  }
+  const bySection = new Map<number, string>();
+  for (const section of model.sections) {
+    const base = slugOf(section.text);
+    if (base === "") continue;
+    let slug = base;
+    for (let count = 1; issued.has(slug); count += 1) slug = `${base}-${count}`;
+    issued.add(slug);
+    bySection.set(section.index, slug);
+  }
+  const allocation = { bySection, issued };
+  allocations.set(model, allocation);
+  return allocation;
 }
 
 /** A heading text without a leading number prefix (specs/markdown-tool.md#renumbering). */
@@ -610,8 +654,8 @@ export function sameComponents(left: readonly number[], right: readonly number[]
  */
 const NUMBER_COMPONENT = /^(?:Section |§)?[ \t]*([0-9]+(?:\.[0-9]+)*)\.?$/;
 
-/** An id component: `#` and an id (specs/markdown-tool.md#section-addresses). */
-const ID_COMPONENT = /^#([A-Za-z][A-Za-z0-9_.-]*)$/;
+/** An id component: `#` and a fragment of Unicode letters, numbers, `_`, `-`, and `.` (specs/markdown-tool.md#section-addresses). */
+const ID_COMPONENT = /^#([\p{L}\p{N}_.-]+)$/u;
 
 /** True when a component is an id component (specs/markdown-tool.md#section-addresses). */
 export function isIdComponent(component: string): boolean {
@@ -722,13 +766,16 @@ export type MatchStep = 1 | 2 | 3 | 4;
 
 /**
  * True when a section's component matches a component at `step` (specs/markdown-tool.md#section-addresses).
- * With a line range (`ranged`), the section's own component loses its ` [<n>]`.
+ * With a line range (`ranged`), the section's own component loses its ` [<n>]`. With `idOnly`, an
+ * id component matches only the heading's id attribute — the pass that resolves ids before slugs.
  */
 function componentMatches(
   section: DocSection,
   component: string,
   step: MatchStep,
   ranged: boolean,
+  slug: string | undefined,
+  idOnly: boolean,
 ): boolean {
   const attribute = idAttributeOf(section.text);
   if (step === 1) {
@@ -736,7 +783,8 @@ function componentMatches(
     if (named !== null) {
       const fragment = named[1] ?? "";
       if (attribute !== undefined && fragment === attribute.id) return true;
-      if (fragment === slugOf(section.text)) return true;
+      if (idOnly) return false;
+      if (fragment === slug) return true;
     }
   }
   // The component as it is, and without the heading's id attribute, its ` [<n>]` kept.
@@ -775,6 +823,8 @@ function ancestorsMatch(
   index: number,
   components: readonly string[],
   step: MatchStep,
+  slugOfSection: (section: DocSection) => string | undefined,
+  idOnly: boolean,
 ): boolean {
   const ancestors = ancestorsOf(model, index);
   let position = 0;
@@ -783,7 +833,10 @@ function ancestorsMatch(
     while (position < ancestors.length) {
       const ancestor = ancestors[position];
       position += 1;
-      if (ancestor !== undefined && componentMatches(ancestor, component, step, false)) {
+      if (
+        ancestor !== undefined &&
+        componentMatches(ancestor, component, step, false, slugOfSection(ancestor), idOnly)
+      ) {
         found = true;
         break;
       }
@@ -794,8 +847,9 @@ function ancestorsMatch(
 }
 
 /**
- * The sections an address names, in the three steps of specs/markdown-tool.md#section-addresses: the first
- * step that matches any section decides. `(preamble)` and `(document)` are not
+ * The sections an address names, in the steps of specs/markdown-tool.md#section-addresses: when
+ * the address holds an id component, its id attributes resolve first, across all sections; the
+ * first step after that which matches any section decides. `(preamble)` and `(document)` are not
  * addresses here; a caller handles them first.
  */
 export function matchAddress(
@@ -809,17 +863,36 @@ export function matchAddress(
   const last = parts[parts.length - 1] ?? "";
   const term = range === undefined ? last : last.replace(COUNT_SUFFIX, "");
   const others = parts.slice(0, -1);
-  for (const step of [1, 2, 3, 4] as const) {
+  const { bySection } = slugAllocation(model);
+  const slugOfSection = (section: DocSection): string | undefined => bySection.get(section.index);
+  const collect = (step: MatchStep, idOnly: boolean): number[] => {
     const matches: number[] = [];
     for (const section of model.sections) {
       if (range !== undefined) {
         const span = spanOf(section.index);
         if (span === undefined || span.start !== range.start || span.end !== range.end) continue;
       }
-      if (!componentMatches(section, term, step, range !== undefined)) continue;
-      if (!ancestorsMatch(model, section.index, others, step)) continue;
+      if (
+        !componentMatches(section, term, step, range !== undefined, slugOfSection(section), idOnly)
+      ) {
+        continue;
+      }
+      if (!ancestorsMatch(model, section.index, others, step, slugOfSection, idOnly)) continue;
       matches.push(section.index);
     }
+    return matches;
+  };
+  // An id component names the section whose heading holds that id attribute, across all
+  // sections, before any slug matches (specs/markdown-tool.md#section-addresses):
+  // `# Alias {#foo}` beside `# Foo` resolves to Alias, not to both.
+  if (parts.some((part) => isIdComponent(part))) {
+    const matches = collect(1, true);
+    if (matches.length > 0) {
+      return { section: matches.length === 1 ? matches[0] : undefined, matches, step: 1 };
+    }
+  }
+  for (const step of [1, 2, 3, 4] as const) {
+    const matches = collect(step, false);
     if (matches.length > 0) {
       return { section: matches.length === 1 ? matches[0] : undefined, matches, step };
     }

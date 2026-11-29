@@ -180,8 +180,8 @@ export function contentBlockOf(content: string): ContentBlock {
   return { lines: raw.slice(start, end), offset: start };
 }
 
-/** A heading id attribute's id: an ASCII letter, then letters, digits, `-`, `_`, and `.` (specs/markdown-tool.md#parsing). */
-const HEADING_ID = /^[A-Za-z][A-Za-z0-9._-]*$/;
+/** The fragment of a read path: Unicode letters, numbers, `_`, `-`, and `.` (specs/markdown-tool.md#section-addresses). */
+const PATH_FRAGMENT = /^[\p{L}\p{N}_.-]+$/u;
 
 /** A line of a content block is a marker a `read` result left, not file text (specs/markdown-tool.md#validation, check 31). */
 const READ_MARKERS: readonly RegExp[] = [
@@ -365,7 +365,7 @@ export function checkMarkdownCall(params: unknown): ValidatedCall {
     if (action !== "read") {
       return { kind: "error", message: `a fragment in path is not valid for action ${action}` };
     }
-    if (!HEADING_ID.test(path.slice(hash + 1))) {
+    if (!PATH_FRAGMENT.test(path.slice(hash + 1))) {
       return { kind: "error", message: "path fragment must be a heading id" };
     }
     if (path.slice(0, hash).trim() === "") {
