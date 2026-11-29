@@ -564,6 +564,26 @@ export function withoutIdAttribute(text: string): string {
   return idAttributeOf(text)?.bare ?? text;
 }
 
+/** A GitHub-style slug of a heading's text, without its id attribute (specs/markdown-tool.md#parsing). */
+export function slugOf(text: string): string {
+  const bare = withoutIdAttribute(text);
+  // keep inline code text, drop the backticks
+  let s = bare.replace(/`([^`]*)`/g, "$1");
+  // strip emphasis markers
+  s = s.replace(/[*_]/g, "");
+  // lowercase
+  s = s.toLowerCase();
+  // remove chars other than letters, digits, spaces, -, _
+  s = s.replace(/[^\p{L}\p{N} _-]/gu, "");
+  // collapse space runs to one -
+  s = s.replace(/\s+/g, "-");
+  // collapse repeated -
+  s = s.replace(/-+/g, "-");
+  // trim leading/trailing -
+  s = s.replace(/^-+|-+$/g, "");
+  return s;
+}
+
 /** A heading text without a leading number prefix (specs/markdown-tool.md#renumbering). */
 export function withoutNumberPrefix(text: string): string {
   const number = parseNumberPrefix(text);
@@ -711,9 +731,13 @@ function componentMatches(
   ranged: boolean,
 ): boolean {
   const attribute = idAttributeOf(section.text);
-  if (step === 1 && attribute !== undefined) {
+  if (step === 1) {
     const named = ID_COMPONENT.exec(component);
-    if (named !== null && named[1] === attribute.id) return true;
+    if (named !== null) {
+      const fragment = named[1] ?? "";
+      if (attribute !== undefined && fragment === attribute.id) return true;
+      if (fragment === slugOf(section.text)) return true;
+    }
   }
   // The component as it is, and without the heading's id attribute, its ` [<n>]` kept.
   const titles = [section.component];

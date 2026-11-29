@@ -13,6 +13,7 @@ import {
   analyzeDocument,
   decodeMarkdown,
   idAttributeOf,
+  slugOf,
   MARKDOWN_MAX_BYTES,
   splitLines,
   type DocModel,
@@ -241,9 +242,20 @@ function readBoundedSync(path: string): TargetOutcome {
 /** The heading ids of a document, by the id attribute of each heading (specs/markdown-tool.md#parsing). */
 function idsOf(model: DocModel): Set<string> {
   const ids = new Set<string>();
+  const slugCounts = new Map<string, number>();
   for (const section of model.sections) {
     const id = idAttributeOf(section.text)?.id;
     if (id !== undefined) ids.add(id);
+    // slug, deduped in document order
+    const base = slugOf(section.text);
+    if (base !== "") {
+      let count = slugCounts.get(base) ?? 0;
+      slugCounts.set(base, count + 1);
+      let slug = base;
+      if (count > 0) slug = `${base}-${count}`;
+      // id wins on collision: only add slug if not already an id? spec: id wins; keep set membership
+      ids.add(slug);
+    }
   }
   return ids;
 }
