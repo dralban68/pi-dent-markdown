@@ -204,6 +204,15 @@ const TARGET_LIMIT = 50;
 type TargetOutcome = { bytes: Uint8Array } | { overSize: true } | { notRegular: true };
 
 /**
+ * What reading a target file for its heading ids gave, cached per resolved path; a failure
+ * stays unformatted, so every destination spells its own verdict (specs/markdown-tool.md#link-targets).
+ */
+type TargetRead = { ids: Set<string> } | { failure: TargetFailure };
+
+/** Why a target file gave no heading ids (specs/markdown-tool.md#link-targets). */
+type TargetFailure = "missing" | "notRegular" | "overSize" | "notText" | { code: string };
+
+/**
  * Read a target file without blocking on a FIFO and without reading more than one byte
  * past the size limit (specs/markdown-tool.md#file-access). The worker thread owns the call,
  * so a synchronous read blocks no other call.
@@ -263,29 +272,23 @@ function existsVerdict(targetPath: string, directory: string): string | undefine
 }
 
 /** The heading ids of a target file, or the verdict of reading it (specs/markdown-tool.md#link-targets). */
-function idsFor(
-  targetPath: string,
-  directory: string,
-  cache: Map<string, { ids: Set<string> } | { verdict: string }>,
-): { ids: Set<string> } | { verdict: string } {
+function idsFor(targetPath: string, directory: string, cache: Map<string, TargetRead>): TargetRead {
   const absolute = resolve(directory, targetPath);
   const cached = cache.get(absolute);
   if (cached !== undefined) return cached;
-  const read = (): { ids: Set<string> } | { verdict: string } => {
+  const read = (): TargetRead => {
     let outcome: TargetOutcome;
     try {
       outcome = readBoundedSync(absolute);
     } catch (error) {
       const code = errorCode(error);
-      if (code === "ENOENT" || code === "ENOTDIR")
-        return { verdict: `target "${targetPath}" not found` };
-      return { verdict: `cannot read target "${targetPath}": ${code ?? errorMessage(error)}` };
+      if (code === "ENOENT" || code === "ENOTDIR") return { failure: "missing" };
+      return { failure: { code: code ?? errorMessage(error) } };
     }
-    if ("notRegular" in outcome) return { verdict: `target "${targetPath}" is not a regular file` };
-    if ("overSize" in outcome)
-      return { verdict: `target "${targetPath}" is over the file size limit` };
+    if ("notRegular" in outcome) return { failure: "notRegular" };
+    if ("overSize" in outcome) return { failure: "overSize" };
     const decoded = decodeMarkdown(outcome.bytes);
-    if (decoded === undefined) return { verdict: `target "${targetPath}" is not UTF-8 text` };
+    if (decoded === undefined) return { failure: "notText" };
     return { ids: idsOf(analyzeDocument(splitLines(decoded.text))) };
   };
   const result = read();
@@ -293,12 +296,21 @@ function idsFor(
   return result;
 }
 
+/** The verdict of a failure, with the destination's own target path (specs/markdown-tool.md#link-targets). */
+function failureVerdict(failure: TargetFailure, targetPath: string): string {
+  if (failure === "missing") return `target "${targetPath}" not found`;
+  if (failure === "notRegular") return `target "${targetPath}" is not a regular file`;
+  if (failure === "overSize") return `target "${targetPath}" is over the file size limit`;
+  if (failure === "notText") return `target "${targetPath}" is not UTF-8 text`;
+  return `cannot read target "${targetPath}": ${failure.code}`;
+}
+
 /** The verdict of one destination, or undefined when it passes (specs/markdown-tool.md#link-targets). */
 function targetVerdict(
   destination: string,
   directory: string,
   own: DocModel,
-  cache: Map<string, { ids: Set<string> } | { verdict: string }>,
+  cache: Map<string, TargetRead>,
 ): string | undefined {
   if (SCHEME.test(destination) || destination.startsWith("//")) return undefined;
   const hash = destination.indexOf("#");
@@ -309,7 +321,7 @@ function targetVerdict(
     return targetPath === "" ? undefined : existsVerdict(targetPath, directory);
   }
   const found = targetPath === "" ? { ids: idsOf(own) } : idsFor(targetPath, directory, cache);
-  if ("verdict" in found) return found.verdict;
+  if ("failure" in found) return failureVerdict(found.failure, targetPath);
   if (!found.ids.has(fragment)) return `no heading "#${fragment}" in ${where}`;
   return undefined;
 }
@@ -336,7 +348,7 @@ export function checkTargets(
     seen.add(item.destination);
     destinations.push(item.destination);
   }
-  const cache = new Map<string, { ids: Set<string> } | { verdict: string }>();
+  const cache = new Map<string, TargetRead>();
   const verdicts = new Map<string, string>();
   let checked = 0;
   for (const destination of destinations) {

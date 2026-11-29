@@ -414,7 +414,10 @@ test("specs/markdown-tool.md#link-targets: a target with no fragment need only e
 });
 
 test("specs/markdown-tool.md#link-targets: a fragment read of a target that is no file gets its verdict", async (t) => {
-  if (process.getuid?.() === 0) t.skip("chmod cannot block reads for root");
+  if (process.getuid?.() === 0) {
+    t.skip("chmod cannot block reads for root");
+    return;
+  }
   const root = tempDir();
   try {
     write(root, "doc.md", "[d](sub#a) [f](fifo#a) [b](bin.dat#a) [big](big.md#a) [l](locked.md#a)");
@@ -442,6 +445,13 @@ test("specs/markdown-tool.md#link-targets: a fragment read of a target that is n
   } finally {
     cleanupRoots();
   }
+});
+
+test("specs/markdown-tool.md#link-targets: two spellings of one target each name their own path", async () => {
+  const result = await run("[a](./missing.md#x) [b](missing.md#y)");
+  const details = result.details as { items: Array<Record<string, unknown>> };
+  assert.equal(details.items[0]?.broken, 'target "./missing.md" not found');
+  assert.equal(details.items[1]?.broken, 'target "missing.md" not found');
 });
 
 test("specs/markdown-tool.md#link-targets: an autolink is never checked, alone or beside a link with its text", async () => {

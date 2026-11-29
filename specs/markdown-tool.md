@@ -824,7 +824,7 @@ line, `<verdict>` being, in the order of the checks:
 | With a fragment: the target file is not a regular file                                 | `target "<path>" is not a regular file`       |
 | With a fragment: the target file is over the size limit of [file access](#file-access) | `target "<path>" is over the file size limit` |
 | With a fragment: the target file is not UTF-8 text                                     | `target "<path>" is not UTF-8 text`           |
-| With a fragment: any other failure of the read                                         | `cannot read target "<path>": <code>`         |
+| Any other failure of a stat or of a read                                               | `cannot read target "<path>": <code>`         |
 | The fragment names no heading id of the target document                                | `no heading "#<fragment>" in <where>`         |
 
 `<path>` is the target path after the cut and the decoding; `<fragment>` the target fragment;
