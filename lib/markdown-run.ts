@@ -8,8 +8,9 @@
  */
 
 import { flattenText } from "./text.ts";
-import { documentLinks } from "./markdown-links.ts";
+import { checkTargets, documentLinks, type LinkItem } from "./markdown-links.ts";
 import { isPlainObject } from "./util.ts";
+import { dirname } from "node:path";
 import {
   REVISION,
   revisionOf,
@@ -179,7 +180,10 @@ export function contentBlockOf(content: string): ContentBlock {
   return { lines: raw.slice(start, end), offset: start };
 }
 
-/** A line of a content block is a marker a `read` result left, not file text (specs/markdown-tool.md#validation, check 27). */
+/** A heading id attribute's id: an ASCII letter, then letters, digits, `-`, `_`, and `.` (specs/markdown-tool.md#parsing). */
+const HEADING_ID = /^[A-Za-z][A-Za-z0-9._-]*$/;
+
+/** A line of a content block is a marker a `read` result left, not file text (specs/markdown-tool.md#validation, check 30). */
 const READ_MARKERS: readonly RegExp[] = [
   /^\[\u2026 [0-9]+ lines hidden: [0-9]+-[0-9]+\]$/,
   /^--- cut: continue with offset [0-9]+ ---$/,
@@ -187,7 +191,7 @@ const READ_MARKERS: readonly RegExp[] = [
   / · lines [0-9]+-[0-9]+ · revision [0-9a-f]{8}$/,
 ];
 
-/** The line of a content block that is a marker of a `read` result, or undefined (specs/markdown-tool.md#validation, check 27). */
+/** The line of a content block that is a marker of a `read` result, or undefined (specs/markdown-tool.md#validation, check 30). */
 function markerLine(block: ContentBlock): number | undefined {
   for (let index = 0; index < block.lines.length; index += 1) {
     const line = block.lines[index];
@@ -353,6 +357,22 @@ export function checkMarkdownCall(params: unknown): ValidatedCall {
   const path = trimmedText(fields.path);
   if (path === undefined || path === "") {
     return { kind: "error", message: "path must be a non-empty string" };
+  }
+  // A fragment in the path (specs/markdown-tool.md#file-access): read cites a section with it,
+  // the other actions refuse it.
+  const hash = path.indexOf("#");
+  if (hash >= 0) {
+    if (action !== "read") {
+      return { kind: "error", message: `a fragment in path is not valid for action ${action}` };
+    }
+    if (!HEADING_ID.test(path.slice(hash + 1))) {
+      return { kind: "error", message: "path fragment must be a heading id" };
+    }
+    const sectionValue = present(fields, "section");
+    const sectionsValue = present(fields, "sections");
+    if (sectionValue !== undefined || sectionsValue !== undefined) {
+      return { kind: "error", message: "a path fragment and section cannot both be given" };
+    }
   }
   const sectionValue = present(fields, "section");
   const sectionsValue = present(fields, "sections");
@@ -840,6 +860,19 @@ function linksResult(
   const items = documentLinks(source, frontmatterLines).filter(
     (item) => item.line >= start && item.line <= end,
   );
+  // The unique destinations in first-occurrence order; autolinks have no target (specs/markdown-tool.md#link-targets).
+  const destinations: string[] = [];
+  const seen = new Set<string>();
+  for (const item of items) {
+    if (item.kind === "autolink" || item.destination === undefined) continue;
+    if (seen.has(item.destination)) continue;
+    seen.add(item.destination);
+    destinations.push(item.destination);
+  }
+  const { verdicts, unchecked } = checkTargets(destinations, dirname(absolute), model);
+  const verdictOf = (item: LinkItem): string | undefined =>
+    item.destination === undefined ? undefined : verdicts.get(item.destination);
+  const broken = items.filter((item) => verdictOf(item) !== undefined).length;
   const total = items.length;
   if (validated.offset > 0 && validated.offset >= total) {
     return failure(`offset ${validated.offset} is past the last item (${total} items)`);
@@ -851,7 +884,12 @@ function linksResult(
     if (item.destination !== undefined) line += ` ${item.destination || "<>"}`;
     if (item.label !== undefined) line += ` [${item.label}]`;
     if (item.text !== undefined) line += ` · ${item.text}`;
+    const verdict = verdictOf(item);
+    if (verdict !== undefined) line += ` · ${verdict}`;
     lines.push(line);
+  }
+  if (unchecked > 0) {
+    lines.push(`${unchecked} targets were not checked: the call checks at most 50 unique targets`);
   }
   if (total === 0) lines.push("(no items)");
   const next = validated.offset + shown.length;
@@ -867,7 +905,11 @@ function linksResult(
       total,
       offset: validated.offset,
       more,
-      items: shown,
+      broken,
+      items: shown.map((item) => {
+        const verdict = verdictOf(item);
+        return verdict === undefined ? item : { ...item, broken: verdict };
+      }),
     },
     isError: false,
   };

@@ -51,6 +51,32 @@ async function read(
   }
 }
 
+test("specs/markdown-tool.md#file-access: a path fragment reads the section whose heading holds the id", async () => {
+  const doc = ["# Doc {#doc}", "", "## Parsing {#parsing}", "", "body", ""].join("\n");
+  const root = tempDir();
+  try {
+    write(root, "a.md", doc);
+    const instance = runtime();
+    const cited = await call(instance, root, { action: "read", path: "a.md#parsing" });
+    const direct = await call(instance, root, {
+      action: "read",
+      path: "a.md",
+      section: "#parsing",
+    });
+    assert.equal(cited.isError, false);
+    assert.deepEqual(cited.lines, direct.lines);
+    assert.deepEqual(cited.details, direct.details);
+  } finally {
+    cleanupRoots();
+  }
+  const none = await read(doc, { path: "a.md#nope" });
+  assert.equal(none.isError, true);
+  assert.equal(none.text, 'no section "#nope" in a.md. Run outline to list its sections.');
+  const missing = await read(doc, { path: "nope.md#x" });
+  assert.equal(missing.isError, true);
+  assert.equal(missing.text, "cannot read nope.md: ENOENT");
+});
+
 test("specs/markdown-tool.md#action-read: a whole section, its header, and the end marker", async () => {
   const outcome = await read(DOCUMENT, { section: "One A" });
   const revision = must(outcome.details.revision);

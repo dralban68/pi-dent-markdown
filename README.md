@@ -26,8 +26,9 @@ One call takes an `action` on one file:
   and numbered headings are renumbered in sequence. `edit` requires the `revision` an earlier
   result of the same file showed, and rejects the call when the file changed since.
 - `links` lists the file's or a section's links, images, autolinks, and link definitions with their
-  lines and destinations, plus unused definitions and references to missing ones; it checks no
-  target itself.
+  lines and destinations, plus unused definitions and references to missing ones, and checks the
+  relative targets of links and definitions, marking the broken ones; external targets are not
+  checked. A `read` path may cite a section of another file as `file.md#<id>`.
 
 Every action parses the file with micromark (GFM tables and autolink literals) on a worker thread
 created for the call, off the host's main thread; a parse budget, 10 s by default, bounds the call,

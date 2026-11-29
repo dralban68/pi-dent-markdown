@@ -55,7 +55,7 @@ export type ToolResult = AgentToolResult<Record<string, unknown>>;
 
 /** The tool's `description` (specs/markdown-tool.md#model-facing-texts). */
 export const MARKDOWN_DESCRIPTION =
-  'Outline, read, and restructure a Markdown file by its headings; use it instead of the `read` tool for Markdown files. For a long file, outline first and read only the sections you need. Its outline action lists the sections with their line ranges; read returns the document or one or more sections; links lists the links, images, autolinks, and link definitions of the file or a section with their lines and destinations, plus unused definitions and references to missing ones, for you to check, and checks no target itself; edit replaces, inserts, deletes, moves, renames, or re-levels whole sections without quoting their old text, fits each placed section to the level of its new place, and applies its operations in order, all or none. Name a section by its heading text, its number ("3.1", "§3.1"), or a line copied from an outline or edit result; when that is not unique, put ancestor headings before it, joined by " > ". Numbered headings ("3.", "3.1") are renumbered to stay in sequence, and a section placed among them without a number gets one; a later operation of the same call names a renumbered section by its text without the number. To change words inside a section, use the `edit` tool.';
+  'Outline, read, and restructure a Markdown file by its headings; use it instead of the `read` tool for Markdown files. For a long file, outline first and read only the sections you need. Its outline action lists the sections with their line ranges; read returns the document or one or more sections, and its path may cite a section as `file.md#<id>`; links lists the links, images, autolinks, and link definitions of the file or a section with their lines and destinations, plus unused definitions and references to missing ones, and checks the relative targets of links and definitions, marking the broken ones; edit replaces, inserts, deletes, moves, renames, or re-levels whole sections without quoting their old text, fits each placed section to the level of its new place, and applies its operations in order, all or none. Name a section by its heading text, its number ("3.1", "§3.1"), or a line copied from an outline or edit result; when that is not unique, put ancestor headings before it, joined by " > ". Numbered headings ("3.", "3.1") are renumbered to stay in sequence, and a section placed among them without a number gets one; a later operation of the same call names a renumbered section by its text without the number. To change words inside a section, use the `edit` tool.';
 
 /** The tool's `promptSnippet` (specs/markdown-tool.md#model-facing-texts). */
 export const MARKDOWN_PROMPT_SNIPPET =
@@ -64,8 +64,8 @@ export const MARKDOWN_PROMPT_SNIPPET =
 /** The `description` of each parameter, verbatim from specs/markdown-tool.md#model-facing-texts. */
 export const MARKDOWN_PARAMETER_DESCRIPTIONS = {
   action:
-    "outline: list the sections with their line ranges. read: return the document or one or more sections' text. edit: apply structural operations. links: list the links and their destinations.",
-  path: "Path to the Markdown file (relative or absolute).",
+    "outline: list the sections with their line ranges. read: return the document or one or more sections' text. edit: apply structural operations. links: list the links and their destinations, checking the relative targets.",
+  path: "Path to the Markdown file (relative or absolute); for read, it may cite a section of the file as file.md#<id>.",
   section:
     "outline and links: only this section and its subsections. read: the section to return; absent: the whole document. (preamble) names the text before the first heading, for read and links.",
   sections:
@@ -545,11 +545,28 @@ export function markdownRuntime(options: MarkdownRuntimeOptions = {}): MarkdownR
       return toolResult(failure("Markdown cannot run this call"));
     }
     if (signal?.aborted === true) return toolResult(failure("Markdown aborted"));
-    const loaded = await load(absolute, display);
+    // A fragment in a read's path cites a section of the file (specs/markdown-tool.md#file-access):
+    // the file path resolves as the path, and the fragment becomes the section.
+    let fileDisplay = display;
+    let jobParams: unknown = invocation.params;
+    if (kind === "read") {
+      const hash = fileDisplay.indexOf("#");
+      if (hash >= 0) {
+        const fragment = fileDisplay.slice(hash + 1);
+        fileDisplay = fileDisplay.slice(0, hash);
+        jobParams = {
+          ...(isPlainObject(invocation.params) ? invocation.params : {}),
+          path: fileDisplay,
+          section: `#${fragment}`,
+        };
+      }
+    }
+    const fileAbsolute = resolveMarkdownPath(fileDisplay, invocation.cwd, home);
+    const loaded = await load(fileAbsolute, fileDisplay);
     if ("error" in loaded) return toolResult(failure(loaded.error));
     const reply = worker.reply(
-      await worker.run(fileJob(kind, invocation.params, loaded, display, absolute), signal),
-      display,
+      await worker.run(fileJob(kind, jobParams, loaded, fileDisplay, fileAbsolute), signal),
+      fileDisplay,
     );
     return toolResult(reply);
   }

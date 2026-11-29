@@ -1,4 +1,6 @@
-/** Link inventory (specs/markdown-tool.md#action-links), run only in the worker. */
+/** Link inventory and target checking (specs/markdown-tool.md#action-links), run only in the worker. */
+import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
+import { resolve } from "node:path";
 import { fromMarkdown, type Extension } from "mdast-util-from-markdown";
 import { gfmTable } from "micromark-extension-gfm-table";
 import { gfmTableFromMarkdown } from "mdast-util-gfm-table";
@@ -6,6 +8,15 @@ import { gfmAutolinkLiteral } from "micromark-extension-gfm-autolink-literal";
 import { gfmAutolinkLiteralFromMarkdown } from "mdast-util-gfm-autolink-literal";
 import { normalizeIdentifier } from "micromark-util-normalize-identifier";
 import { flattenText } from "./text.ts";
+import { errorCode, errorMessage } from "./util.ts";
+import {
+  analyzeDocument,
+  decodeMarkdown,
+  idAttributeOf,
+  MARKDOWN_MAX_BYTES,
+  splitLines,
+  type DocModel,
+} from "./markdown-document.ts";
 
 interface Node {
   type: string;
@@ -177,4 +188,109 @@ export function documentLinks(source: string, lineOffset: number): LinkItem[] {
   }
   found.sort((a, b) => a.offset - b.offset);
   return found.map(({ item }) => item);
+}
+
+// ---------------------------------------------------------------------------
+// specs/markdown-tool.md#link-targets: targets
+// ---------------------------------------------------------------------------
+
+/** A destination with a scheme is external and is never checked (specs/markdown-tool.md#link-targets). */
+const SCHEME = /^[A-Za-z][A-Za-z0-9+.-]*:/;
+
+/** The most unique destinations a call checks (specs/markdown-tool.md#link-targets). */
+const TARGET_LIMIT = 50;
+
+/** A target file read as specs/markdown-tool.md#file-access bounds it, or why the read stopped. */
+type TargetOutcome = { bytes: Uint8Array } | { overSize: true } | { notRegular: true };
+
+/**
+ * Read a target file without blocking on a FIFO and without reading more than one byte
+ * past the size limit (specs/markdown-tool.md#file-access). The worker thread owns the call,
+ * so a synchronous read blocks no other call.
+ */
+function readBoundedSync(path: string): TargetOutcome {
+  const handle = openSync(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+  try {
+    const stats = fstatSync(handle);
+    if (stats.isDirectory()) throw Object.assign(new Error("is a directory"), { code: "EISDIR" });
+    if (!stats.isFile()) return { notRegular: true };
+    if (stats.size > MARKDOWN_MAX_BYTES) return { overSize: true };
+    const buffer = new Uint8Array(MARKDOWN_MAX_BYTES + 1);
+    let length = 0;
+    while (length < buffer.length) {
+      const bytesRead = readSync(handle, buffer, length, buffer.length - length, length);
+      if (bytesRead === 0) break;
+      length += bytesRead;
+    }
+    if (length > MARKDOWN_MAX_BYTES) return { overSize: true };
+    return { bytes: buffer.slice(0, length) };
+  } finally {
+    closeSync(handle);
+  }
+}
+
+/** The heading ids of a document, by the id attribute of each heading (specs/markdown-tool.md#parsing). */
+function idsOf(model: DocModel): Set<string> {
+  const ids = new Set<string>();
+  for (const section of model.sections) {
+    const id = idAttributeOf(section.text)?.id;
+    if (id !== undefined) ids.add(id);
+  }
+  return ids;
+}
+
+/** The verdict of one destination, or undefined when it passes (specs/markdown-tool.md#link-targets). */
+function targetVerdict(destination: string, directory: string, own: DocModel): string | undefined {
+  if (SCHEME.test(destination)) return undefined;
+  const hash = destination.indexOf("#");
+  const targetPath = hash < 0 ? destination : destination.slice(0, hash);
+  const fragment = hash < 0 ? undefined : destination.slice(hash + 1);
+  const where = targetPath === "" ? "(document)" : targetPath;
+  let ids: Set<string>;
+  if (targetPath === "") {
+    ids = idsOf(own);
+  } else {
+    let outcome: TargetOutcome;
+    try {
+      outcome = readBoundedSync(resolve(directory, targetPath));
+    } catch (error) {
+      const code = errorCode(error);
+      if (code === "ENOENT" || code === "ENOTDIR") return `target "${targetPath}" not found`;
+      return `cannot read target "${targetPath}": ${code ?? errorMessage(error)}`;
+    }
+    if ("notRegular" in outcome) return `target "${targetPath}" is not a regular file`;
+    if ("overSize" in outcome) return `target "${targetPath}" is over the file size limit`;
+    const decoded = decodeMarkdown(outcome.bytes);
+    if (decoded === undefined) return `target "${targetPath}" is not UTF-8 text`;
+    ids = idsOf(analyzeDocument(splitLines(decoded.text)));
+  }
+  if (fragment !== undefined && !ids.has(fragment)) {
+    return `no heading "#${fragment}" in ${where}`;
+  }
+  return undefined;
+}
+
+/** The verdicts of a links call's unique destinations, by destination as written (specs/markdown-tool.md#link-targets). */
+export interface TargetChecks {
+  /** A verdict per destination that failed; a destination with none passed or was not checked. */
+  verdicts: Map<string, string>;
+  /** How many unique destinations beyond the first `TARGET_LIMIT` went unchecked. */
+  unchecked: number;
+}
+
+/** Check a links call's unique destinations, in first-occurrence order, against their targets (specs/markdown-tool.md#link-targets). */
+export function checkTargets(
+  destinations: readonly string[],
+  directory: string,
+  own: DocModel,
+): TargetChecks {
+  const verdicts = new Map<string, string>();
+  let checked = 0;
+  for (const destination of destinations) {
+    if (checked >= TARGET_LIMIT) break;
+    const verdict = targetVerdict(destination, directory, own);
+    if (verdict !== undefined) verdicts.set(destination, verdict);
+    checked += 1;
+  }
+  return { verdicts, unchecked: destinations.length - checked };
 }

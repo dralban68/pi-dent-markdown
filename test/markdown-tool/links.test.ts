@@ -1,20 +1,39 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
-import { markdownRuntime, type ToolResult } from "../../lib/markdown-tool.ts";
+import { cleanupRoots, tempDir, write } from "./support.ts";
+import { markdownRuntime, type MarkdownRuntime, type ToolResult } from "../../lib/markdown-tool.ts";
 
-const path = "/work/doc.md";
-const runtime = (text: string, parseBudgetMs?: number) =>
-  markdownRuntime({
-    readFile: () => new TextEncoder().encode(text),
-    ...(parseBudgetMs === undefined ? {} : { parseBudgetMs }),
-  });
-const run = (text: string, params: Record<string, unknown> = {}, parseBudgetMs?: number) =>
-  runtime(text, parseBudgetMs).execute({
-    params: { action: "links", path, ...params },
-    cwd: "/work",
-    signal: undefined,
-  });
+/**
+ * specs/markdown-tool.md#action-links and #link-targets: the items of a call
+ * against a real directory, so a destination's target file is there — or is
+ * not, and gets its verdict.
+ */
+
+/** Run links on `doc.md` in a fresh directory that holds it and its siblings. */
+async function run(
+  source: string,
+  params: Record<string, unknown> = {},
+  siblings: Record<string, string> = {},
+  parseBudgetMs?: number,
+): Promise<ToolResult> {
+  const root = tempDir();
+  try {
+    write(root, "doc.md", source);
+    for (const [name, text] of Object.entries(siblings)) write(root, name, text);
+    const instance: MarkdownRuntime =
+      parseBudgetMs === undefined ? markdownRuntime() : markdownRuntime({ parseBudgetMs });
+    return await instance.execute({
+      params: { action: "links", path: "doc.md", ...params },
+      cwd: root,
+      signal: undefined,
+    });
+  } finally {
+    cleanupRoots();
+  }
+}
 const textOf = (result: ToolResult): string =>
   result.content[0]?.type === "text" ? result.content[0].text : "";
 const revision = (text: string): string =>
@@ -23,7 +42,7 @@ const revision = (text: string): string =>
 test("links returns all seven kinds, reference forms, URI/email and GFM autolinks exactly", async () => {
   const source =
     "[inline](u) ![img](i) [full][id] [collapsed][] [shortcut] ![full image][id] <https://x.test> <a@b.test>\n\n[id]: target\n[collapsed]: c\n[shortcut]: s\n[unused]: unused\n\n[missing][absent] ![missing image][absent-image]";
-  const result = await run(source);
+  const result = await run(source, {}, { u: "", i: "", target: "", c: "", s: "", unused: "" });
   const details = result.details as {
     action: string;
     path: string;
@@ -32,10 +51,12 @@ test("links returns all seven kinds, reference forms, URI/email and GFM autolink
     total: number;
     offset: number;
     more: boolean;
+    broken: number;
     items: Array<Record<string, unknown>>;
   };
   assert.deepEqual(Object.keys(details).toSorted(), [
     "action",
+    "broken",
     "items",
     "more",
     "offset",
@@ -45,12 +66,13 @@ test("links returns all seven kinds, reference forms, URI/email and GFM autolink
     "total",
   ]);
   assert.equal(details.action, "links");
-  assert.equal(details.path, path);
+  assert.equal(details.path.endsWith("/doc.md"), true);
   assert.equal(details.revision, revision(source));
   assert.equal(details.scope, "(document)");
   assert.equal(details.total, details.items.length);
   assert.equal(details.offset, 0);
   assert.equal(details.more, false);
+  assert.equal(details.broken, 0);
   assert.deepEqual(details.items, [
     { line: 1, kind: "link", destination: "u", text: "inline" },
     { line: 1, kind: "image", destination: "i", text: "img" },
@@ -66,13 +88,13 @@ test("links returns all seven kinds, reference forms, URI/email and GFM autolink
   ]);
   assert.equal(
     textOf(result),
-    `${path} · (document) · 11 items · revision ${revision(source)}\n1 link u · inline\n1 image i · img\n1 reference target [id] · full\n1 reference c [collapsed]\n1 reference s [shortcut]\n1 image-reference target [id] · full image\n1 autolink https://x.test\n1 autolink a@b.test\n6 unused-definition unused [unused]\n8 undefined-reference [absent] · missing\n8 undefined-reference [absent-image] · missing image`,
+    `doc.md · (document) · 11 items · revision ${revision(source)}\n1 link u · inline\n1 image i · img\n1 reference target [id] · full\n1 reference c [collapsed]\n1 reference s [shortcut]\n1 image-reference target [id] · full image\n1 autolink https://x.test\n1 autolink a@b.test\n6 unused-definition unused [unused]\n8 undefined-reference [absent] · missing\n8 undefined-reference [absent-image] · missing image`,
   );
 });
 
 test("links decodes escaped and entity destinations, strips angle brackets, and preserves empty destinations", async () => {
   const source = String.raw`[escape](<a\(b\)>) [entity](a&amp;b) [empty](<>)`;
-  const result = await run(source);
+  const result = await run(source, {}, { "a(b)": "", "a&b": "" });
   const details = result.details as { items: Array<Record<string, unknown>> };
   assert.deepEqual(details.items, [
     { line: 1, kind: "link", destination: "a(b)", text: "escape" },
@@ -81,14 +103,14 @@ test("links decodes escaped and entity destinations, strips angle brackets, and 
   ]);
   assert.equal(
     textOf(result),
-    `${path} · (document) · 3 items · revision ${revision(source)}\n1 link a(b) · escape\n1 link a&b · entity\n1 link <> · empty`,
+    `doc.md · (document) · 3 items · revision ${revision(source)}\n1 link a(b) · escape\n1 link a&b · entity\n1 link <> · empty`,
   );
 });
 
 test("links flattens raw label/text whitespace and controls, truncates at 60 UTF-16 units, and orders nested links", async () => {
   const long = "😀".repeat(40);
   const source = `[outer ![${long}](img)](link)\n\n[x  \n y\\\nz](d)`;
-  const result = await run(source);
+  const result = await run(source, {}, { img: "", link: "", d: "" });
   const details = result.details as { items: Array<Record<string, unknown>> };
   assert.deepEqual(details.items, [
     { line: 1, kind: "link", destination: "link", text: `${`outer ![${long}`.slice(0, 60)}…` },
@@ -100,15 +122,15 @@ test("links flattens raw label/text whitespace and controls, truncates at 60 UTF
 test("links scopes section/preamble, excludes frontmatter and BOM, and resolves globally defined links", async () => {
   const source =
     "\uFEFF---\ntitle: '[meta](no)'\n---\n[preamble][outside]\n\n# One\n[inside][outside]\n\n# Two\n[out][unused]\n\n[outside]: yes\n[unused]: no";
-  const preamble = await run(source, { section: "(preamble)" });
+  const preamble = await run(source, { section: "(preamble)" }, { yes: "" });
   assert.deepEqual((preamble.details as { items: unknown[] }).items, [
     { line: 4, kind: "reference", destination: "yes", label: "outside", text: "preamble" },
   ]);
   assert.equal(
     textOf(preamble),
-    `${path} · (preamble) · 1 items · revision ${revision(source)}\n4 reference yes [outside] · preamble`,
+    `doc.md · (preamble) · 1 items · revision ${revision(source)}\n4 reference yes [outside] · preamble`,
   );
-  const section = await run(source, { section: "One" });
+  const section = await run(source, { section: "One" }, { yes: "" });
   assert.equal((section.details as { scope: string }).scope, "One");
   assert.deepEqual((section.details as { items: Array<Record<string, unknown>> }).items, [
     { line: 7, kind: "reference", destination: "yes", label: "outside", text: "inside" },
@@ -121,7 +143,7 @@ test("links scopes section/preamble, excludes frontmatter and BOM, and resolves 
     false,
   );
   const absent = await run("# Heading\n[link](x)", { section: "(preamble)" });
-  assert.equal(textOf(absent), "/work/doc.md has no preamble");
+  assert.equal(textOf(absent), "doc.md has no preamble");
   assert.equal(absent.isError, true);
 });
 
@@ -139,7 +161,7 @@ test("links excludes code and raw HTML, supports multiline missing labels, and i
 test("links respects duplicate definitions, usage outside scope, and definition items", async () => {
   const source =
     "# Used\n[x][id]\n\n# Else\n[outside] [other]\n\n[id]: first\n[id]: second\n[other]: value";
-  const section = await run(source, { section: "Used" });
+  const section = await run(source, { section: "Used" }, { first: "" });
   assert.deepEqual((section.details as { items: unknown[] }).items, [
     { line: 2, kind: "reference", destination: "first", label: "id", text: "x" },
   ]);
@@ -159,32 +181,32 @@ test("links reports empty results, empty-scope offsets, and paged complete resul
   const none = await run("plain text");
   assert.equal(
     textOf(none),
-    `${path} · (document) · 0 items · revision ${revision("plain text")}\n(no items)`,
+    `doc.md · (document) · 0 items · revision ${revision("plain text")}\n(no items)`,
   );
   const emptyPage = await run("plain text", { offset: 1 });
   assert.equal(textOf(emptyPage), "offset 1 is past the last item (0 items)");
   const source = "[a](a) [b](b) [c](c)";
-  const first = await run(source, { limit: 2 });
+  const first = await run(source, { limit: 2 }, { a: "", b: "", c: "" });
   assert.equal(
     textOf(first),
-    `${path} · (document) · 3 items · revision ${revision(source)}\n1 link a · a\n1 link b · b\nMore items follow: repeat the call with offset: 2`,
+    `doc.md · (document) · 3 items · revision ${revision(source)}\n1 link a · a\n1 link b · b\nMore items follow: repeat the call with offset: 2`,
   );
   assert.deepEqual((first.details as { items: unknown[] }).items, [
     { line: 1, kind: "link", destination: "a", text: "a" },
     { line: 1, kind: "link", destination: "b", text: "b" },
   ]);
-  const second = await run(source, { offset: 2 });
+  const second = await run(source, { offset: 2 }, { a: "", b: "", c: "" });
   assert.equal(
     textOf(second),
-    `${path} · (document) · 3 items · revision ${revision(source)}\n1 link c · c`,
+    `doc.md · (document) · 3 items · revision ${revision(source)}\n1 link c · c`,
   );
   assert.equal(
-    textOf(await run("[a](a)", { offset: 1 })),
+    textOf(await run("[a](a)", { offset: 1 }, { a: "" })),
     "offset 1 is past the last item (1 items)",
   );
 });
 
-test("links validates unsupported fields and checks 3, 5, and 7 before file access", async () => {
+test("links validates unsupported fields and checks 6, 8, and 10 before file access", async () => {
   for (const [params, expected] of [
     [{ depth: 2 }, "depth is not valid for action links"],
     [{ section: "" }, "section must be a non-empty string"],
@@ -208,8 +230,20 @@ test("links inventories GFM literal autolinks and collapsed and shortcut image r
     { line: 1, kind: "autolink", destination: "www.example.com" },
     { line: 1, kind: "autolink", destination: "https://example.com/a" },
     { line: 1, kind: "autolink", destination: "user@example.com" },
-    { line: 2, kind: "image-reference", destination: "/c", label: "collapsed" },
-    { line: 2, kind: "image-reference", destination: "/s", label: "shortcut" },
+    {
+      line: 2,
+      kind: "image-reference",
+      destination: "/c",
+      label: "collapsed",
+      broken: 'target "/c" not found',
+    },
+    {
+      line: 2,
+      kind: "image-reference",
+      destination: "/s",
+      label: "shortcut",
+      broken: 'target "/s" not found',
+    },
     { line: 2, kind: "undefined-reference", label: "missing" },
     { line: 2, kind: "undefined-reference", label: "missing-image" },
   ]);
@@ -218,7 +252,7 @@ test("links inventories GFM literal autolinks and collapsed and shortcut image r
 test("links preserves raw markup, flattens controls, and cuts both text and labels", async () => {
   const label = "L".repeat(61);
   const source = `[*raw* &amp; \\*\u0001\u0085text][${label}]\n\n[${label}]: <a&#x26;b>\n[unused${label}]: <>`;
-  const result = await run(source);
+  const result = await run(source, {}, { "a&b": "" });
   assert.deepEqual((result.details as { items: unknown[] }).items, [
     {
       line: 1,
@@ -239,12 +273,19 @@ test("links preserves raw markup, flattens controls, and cuts both text and labe
 test("links preserves brackets inside inline markup and inventories image descriptions", async () => {
   const source =
     '[a `]` <span title="[x]"> b](url)\n![a [b](foo]bar) ![nested][id]](img)\n\n[id]: /nested';
-  const result = await run(source);
+  const result = await run(source, {}, { url: "", img: "", "foo]bar": "" });
   assert.deepEqual((result.details as { items: unknown[] }).items, [
     { line: 1, kind: "link", destination: "url", text: 'a `]` <span title="[x]"> b' },
     { line: 2, kind: "image", destination: "img", text: "a [b](foo]bar) ![nested][id]" },
     { line: 2, kind: "link", destination: "foo]bar", text: "b" },
-    { line: 2, kind: "image-reference", destination: "/nested", label: "id", text: "nested" },
+    {
+      line: 2,
+      kind: "image-reference",
+      destination: "/nested",
+      label: "id",
+      text: "nested",
+      broken: 'target "/nested" not found',
+    },
   ]);
 });
 
@@ -253,8 +294,21 @@ test("links matches normalized labels and finds missing escaped and quoted multi
     "[full][Straße]\n\n[STRASSE]: /first\n[Straße]: /duplicate\n\n[x][a\\[b\\]]\n\n> [quote][multi\n> label]";
   const result = await run(source);
   assert.deepEqual((result.details as { items: unknown[] }).items, [
-    { line: 1, kind: "reference", destination: "/first", label: "Straße", text: "full" },
-    { line: 4, kind: "unused-definition", destination: "/duplicate", label: "Straße" },
+    {
+      line: 1,
+      kind: "reference",
+      destination: "/first",
+      label: "Straße",
+      text: "full",
+      broken: 'target "/first" not found',
+    },
+    {
+      line: 4,
+      kind: "unused-definition",
+      destination: "/duplicate",
+      label: "Straße",
+      broken: 'target "/duplicate" not found',
+    },
     { line: 6, kind: "undefined-reference", label: "a\\[b\\]", text: "x" },
     { line: 8, kind: "undefined-reference", label: "multi > label", text: "quote" },
   ]);
@@ -263,17 +317,116 @@ test("links matches normalized labels and finds missing escaped and quoted multi
 test("links observes abort and parse-budget failures", async () => {
   const controller = new AbortController();
   controller.abort();
-  const aborted = await runtime("[a](x)").execute({
-    params: { action: "links", path },
-    cwd: "/work",
-    signal: controller.signal,
-  });
-  assert.equal(aborted.isError, true);
-  assert.equal(textOf(aborted), "Markdown aborted");
-  const budget = await run("[a](x)", {}, 0);
+  const root = tempDir();
+  try {
+    write(root, "doc.md", "[a](x)");
+    const aborted = await markdownRuntime().execute({
+      params: { action: "links", path: "doc.md" },
+      cwd: root,
+      signal: controller.signal,
+    });
+    assert.equal(aborted.isError, true);
+    assert.equal(textOf(aborted), "Markdown aborted");
+  } finally {
+    cleanupRoots();
+  }
+  const budget = await run("[a](x)", {}, {}, 0);
   assert.equal(budget.isError, true);
   assert.equal(
     textOf(budget),
-    "/work/doc.md could not be parsed within 0 ms; Markdown cannot handle this file",
+    "doc.md could not be parsed within 0 ms; Markdown cannot handle this file",
   );
+});
+
+test("specs/markdown-tool.md#link-targets: a relative target that exists passes, a missing one gets its verdict", async () => {
+  const source = "[a](x.md) [b](missing.md)";
+  const result = await run(source, {}, { "x.md": "target" });
+  assert.equal(
+    textOf(result),
+    `doc.md · (document) · 2 items · revision ${revision(source)}\n1 link x.md · a\n1 link missing.md · b · target "missing.md" not found`,
+  );
+  const details = result.details as { broken: number; items: Array<Record<string, unknown>> };
+  assert.equal(details.broken, 1);
+  assert.equal("broken" in (details.items[0] ?? {}), false);
+  assert.equal(details.items[1]?.broken, 'target "missing.md" not found');
+});
+
+test("specs/markdown-tool.md#link-targets: a same-document fragment names a heading id, and a missing one gets its verdict", async () => {
+  const source = "# Intro {#intro}\n\n[ok](#intro) [bad](#nope)";
+  const result = await run(source);
+  assert.deepEqual((result.details as { items: unknown[] }).items, [
+    { line: 3, kind: "link", destination: "#intro", text: "ok" },
+    {
+      line: 3,
+      kind: "link",
+      destination: "#nope",
+      text: "bad",
+      broken: 'no heading "#nope" in (document)',
+    },
+  ]);
+  assert.equal((result.details as { broken: number }).broken, 1);
+});
+
+test("specs/markdown-tool.md#link-targets: a cross-file fragment names a heading id of the target file", async () => {
+  const source = "[ok](target.md#a) [bad](target.md#z)";
+  const result = await run(source, {}, { "target.md": "# A {#a}\n\ntext" });
+  assert.deepEqual((result.details as { items: unknown[] }).items, [
+    { line: 1, kind: "link", destination: "target.md#a", text: "ok" },
+    {
+      line: 1,
+      kind: "link",
+      destination: "target.md#z",
+      text: "bad",
+      broken: 'no heading "#z" in target.md',
+    },
+  ]);
+  assert.equal((result.details as { broken: number }).broken, 1);
+});
+
+test("specs/markdown-tool.md#link-targets: external destinations and autolinks are never checked", async () => {
+  const source = String.raw`[x](https://example.com/a) [y](mailto:a@b.c) [w](C:\docs\x.md) www.example.com`;
+  const result = await run(source);
+  const details = result.details as { broken: number; items: Array<Record<string, unknown>> };
+  assert.equal(details.broken, 0);
+  for (const item of details.items) assert.equal("broken" in item, false);
+});
+
+test("specs/markdown-tool.md#link-targets: a directory target is not a readable file", async () => {
+  const root = tempDir();
+  try {
+    write(root, "doc.md", "[x](sub)");
+    mkdirSync(join(root, "sub"));
+    const result = await markdownRuntime().execute({
+      params: { action: "links", path: "doc.md" },
+      cwd: root,
+      signal: undefined,
+    });
+    assert.equal(
+      (result.details as { items: Array<Record<string, unknown>> }).items[0]?.broken,
+      'cannot read target "sub": EISDIR',
+    );
+    assert.equal((result.details as { broken: number }).broken, 1);
+  } finally {
+    cleanupRoots();
+  }
+});
+
+test("specs/markdown-tool.md#link-targets: verdicts cover every item, paging shows them, and the cap is reported", async () => {
+  const paged = await run("[a](ma) [b](mb)", { limit: 1 });
+  const pagedDetails = paged.details as { broken: number; items: Array<Record<string, unknown>> };
+  assert.equal(pagedDetails.broken, 2);
+  assert.equal(pagedDetails.items[0]?.broken, 'target "ma" not found');
+  assert.equal(
+    textOf(paged),
+    `doc.md · (document) · 2 items · revision ${revision("[a](ma) [b](mb)")}\n1 link ma · a · target "ma" not found\nMore items follow: repeat the call with offset: 1`,
+  );
+  const source = Array.from({ length: 51 }, (_, i) => `[a${i}](m${i}.md)`).join(" ");
+  const capped = await run(source);
+  assert.equal(
+    textOf(capped).includes(
+      "1 targets were not checked: the call checks at most 50 unique targets",
+    ),
+    true,
+  );
+  assert.equal((capped.details as { broken: number }).broken, 50);
 });
