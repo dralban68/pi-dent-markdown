@@ -604,7 +604,8 @@ const allocations = new WeakMap<DocModel, SlugAllocation>();
 /**
  * The slug allocation of a document, computed once per model (specs/markdown-tool.md#parsing):
  * the id of every id attribute is issued first, then each heading in document order holds the
- * first of its formed slug, `<slug>-1`, `<slug>-2`, … no issued string holds.
+ * first of its formed slug, `<slug>-1`, `<slug>-2`, … no issued string holds. The next suffix
+ * per formed slug is remembered, so a document of repeated headings allocates in one pass.
  */
 export function slugAllocation(model: DocModel): SlugAllocation {
   const known = allocations.get(model);
@@ -615,11 +616,17 @@ export function slugAllocation(model: DocModel): SlugAllocation {
     if (id !== undefined) issued.add(id);
   }
   const bySection = new Map<number, string>();
+  const nextCount = new Map<string, number>();
   for (const section of model.sections) {
     const base = slugOf(section.text);
     if (base === "") continue;
     let slug = base;
-    for (let count = 1; issued.has(slug); count += 1) slug = `${base}-${count}`;
+    if (issued.has(base)) {
+      let count = nextCount.get(base) ?? 1;
+      while (issued.has(`${base}-${count}`)) count += 1;
+      nextCount.set(base, count + 1);
+      slug = `${base}-${count}`;
+    }
     issued.add(slug);
     bySection.set(section.index, slug);
   }
@@ -768,13 +775,14 @@ export type MatchStep = 1 | 2 | 3 | 4;
  * True when a section's component matches a component at `step` (specs/markdown-tool.md#section-addresses).
  * With a line range (`ranged`), the section's own component loses its ` [<n>]`. With `idOnly`, an
  * id component matches only the heading's id attribute — the pass that resolves ids before slugs.
+ * `slugOfSection` runs when an id component needs the section's slug, and never otherwise.
  */
 function componentMatches(
   section: DocSection,
   component: string,
   step: MatchStep,
   ranged: boolean,
-  slug: string | undefined,
+  slugOfSection: (section: DocSection) => string | undefined,
   idOnly: boolean,
 ): boolean {
   const attribute = idAttributeOf(section.text);
@@ -784,7 +792,9 @@ function componentMatches(
       const fragment = named[1] ?? "";
       if (attribute !== undefined && fragment === attribute.id) return true;
       if (idOnly) return false;
-      if (fragment === slug) return true;
+      // An id component never matches a section by its heading text: the fragment names an
+      // issued string, so `# Foo` beside `# #foo` resolves to Foo, not to both.
+      return fragment === slugOfSection(section);
     }
   }
   // The component as it is, and without the heading's id attribute, its ` [<n>]` kept.
@@ -835,7 +845,7 @@ function ancestorsMatch(
       position += 1;
       if (
         ancestor !== undefined &&
-        componentMatches(ancestor, component, step, false, slugOfSection(ancestor), idOnly)
+        componentMatches(ancestor, component, step, false, slugOfSection, idOnly)
       ) {
         found = true;
         break;
@@ -863,8 +873,11 @@ export function matchAddress(
   const last = parts[parts.length - 1] ?? "";
   const term = range === undefined ? last : last.replace(COUNT_SUFFIX, "");
   const others = parts.slice(0, -1);
-  const { bySection } = slugAllocation(model);
-  const slugOfSection = (section: DocSection): string | undefined => bySection.get(section.index);
+  // The allocation runs when an id component first needs a slug, and never for an address of
+  // heading text alone (specs/markdown-tool.md#parsing).
+  let allocation: SlugAllocation | undefined;
+  const slugOfSection = (section: DocSection): string | undefined =>
+    (allocation ??= slugAllocation(model)).bySection.get(section.index);
   const collect = (step: MatchStep, idOnly: boolean): number[] => {
     const matches: number[] = [];
     for (const section of model.sections) {
@@ -872,9 +885,7 @@ export function matchAddress(
         const span = spanOf(section.index);
         if (span === undefined || span.start !== range.start || span.end !== range.end) continue;
       }
-      if (
-        !componentMatches(section, term, step, range !== undefined, slugOfSection(section), idOnly)
-      ) {
+      if (!componentMatches(section, term, step, range !== undefined, slugOfSection, idOnly)) {
         continue;
       }
       if (!ancestorsMatch(model, section.index, others, step, slugOfSection, idOnly)) continue;

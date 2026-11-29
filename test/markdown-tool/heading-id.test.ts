@@ -154,18 +154,23 @@ test("specs/markdown-tool.md#section-addresses: an id component is exempt from t
 });
 
 test("specs/markdown-tool.md#section-addresses: an id attribute resolves before any slug matches", async () => {
-  const text = ["# Alias {#foo}", "", "text", "", "# Foo", "", "body", ""].join("\n");
-  assert.deepEqual(await addressOf(text, "#foo"), { address: "Alias {#foo}", error: undefined });
+  // The plain heading comes first, and a third heading's text is itself `#foo`: an allocator that
+  // reserved ids in encounter order, or matched the fragment by heading text, would fail these.
+  const text = ["# Foo", "", "t", "", "# Alias {#foo}", "", "t", "", "# #foo", "", "t", ""].join(
+    "\n",
+  );
   assert.deepEqual(await fragmentOf(text, "a.md#foo"), {
     address: "Alias {#foo}",
     error: undefined,
   });
-  // The explicit id is issued, so the plain heading's slug takes the suffix.
+  assert.deepEqual(await addressOf(text, "#foo"), { address: "Alias {#foo}", error: undefined });
+  // The explicit id is issued before any slug, so the plain heading's slug takes the suffix.
   assert.deepEqual(await fragmentOf(text, "a.md#alias"), {
     address: "Alias {#foo}",
     error: undefined,
   });
   assert.deepEqual(await fragmentOf(text, "a.md#foo-1"), { address: "Foo", error: undefined });
+  assert.deepEqual(await fragmentOf(text, "a.md#foo-2"), { address: "#foo", error: undefined });
 });
 
 test("specs/markdown-tool.md#parsing: a heading without an id attribute is named by its slug", async () => {

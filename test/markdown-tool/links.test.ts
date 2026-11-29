@@ -515,8 +515,23 @@ test("specs/markdown-tool.md#link-targets: a slug keeps code-span text, digits, 
     "# `__init__` method\n\n# 2026 Plan\n\nx\n\n# Café\n\ny\n\n[m](#__init__-method) [p](#2026-plan) [c](#café)";
   const result = await run(source);
   const details = result.details as { items: Array<Record<string, unknown>>; broken: number };
+  assert.deepEqual(
+    details.items.map((item) => item.destination),
+    ["#__init__-method", "#2026-plan", "#café"],
+  );
   assert.equal(details.broken, 0);
   for (const item of details.items) assert.equal("broken" in item, false);
+});
+
+test("specs/markdown-tool.md#link-targets: links and read name the same section when a heading's text is itself a fragment", async () => {
+  const source = "# Foo\n\nt\n\n# #foo\n\nt\n\n[go](#foo) [two](#foo-1)";
+  const result = await run(source);
+  const details = result.details as { items: Array<Record<string, unknown>>; broken: number };
+  assert.deepEqual(
+    details.items.map((item) => item.destination),
+    ["#foo", "#foo-1"],
+  );
+  assert.equal(details.broken, 0);
 });
 
 test("specs/markdown-tool.md#parsing: a heading whose slug is empty registers none", async () => {

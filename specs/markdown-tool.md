@@ -362,8 +362,9 @@ only a heading's id attribute ([parsing](#parsing)), every other component as at
 any section matches, this match decides, several as the several-sections case below. When none
 matches, the four steps run. In every step, a section's component is compared as it is and, when
 its heading has an id attribute, with that attribute and the spaces and tabs before it removed; it
-matches when either does. At step 1 an id component also matches a section whose heading's id
-attribute holds its id, or whose slug is the component's fragment.
+matches when either does. At step 1 an id component matches only a section whose heading's id
+attribute holds its id or whose slug is the component's fragment; through an id component, no
+section is matched by its heading text.
 
 In an `edit` call, an operation's address without a line range, whose last component is not an
 id component, that resolves to a section `S`
@@ -985,6 +986,9 @@ shipped file makes at runtime resolves under a clean install, either to a packag
 - A heading's slug depends on the headings before it: an edit that renames a heading, or changes
   an earlier heading's text or position, can change the slug, and a fragment that named the
   heading names another section or none.
+- A heading whose component is itself an id component, such as one written `## #foo`, is named by
+  its id attribute or its slug alone: an address of that text, `#foo`, is an id component and
+  matches no heading text.
 - A target file of [targets](#link-targets) is read from the file system directly; a file reader a
   consumer's runtime reads the call's own file with, it does not read targets with.
 - A file whose name holds `?` cannot be a target: the cut at `?` takes it for a query.
