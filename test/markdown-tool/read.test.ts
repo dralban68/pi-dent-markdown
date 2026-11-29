@@ -315,3 +315,101 @@ test("specs/markdown-tool.md#action-read: sections rejects the call if any addre
   assert.equal(outcome.isError, true);
   assert.equal(outcome.text, 'no section "Missing" in a.md. Run outline to list its sections.');
 });
+
+test("specs/markdown-tool.md#action-read: with no section, the whole document is read", async () => {
+  const outcome = await read(DOCUMENT, {});
+  const revision = must(outcome.details.revision);
+  assert.equal(outcome.isError, false);
+  assert.deepEqual(outcome.lines, [
+    `a.md · (document) · lines 1-19 · revision ${revision}`,
+    ...DOCUMENT.split("\n").slice(0, -1),
+    "--- end of section ---",
+  ]);
+  assert.deepEqual(outcome.details, {
+    action: "read",
+    path: must(outcome.details.path),
+    revision,
+    address: "(document)",
+    level: null,
+    start: 1,
+    end: 19,
+    from: 1,
+    to: 19,
+  });
+});
+
+test("specs/markdown-tool.md#action-read: a document read starts after the frontmatter", async () => {
+  const text = ["---", "title: x", "---", "", "intro", "", "# A", "", "body"].join("\n");
+  const outcome = await read(text, {});
+  assert.equal(outcome.isError, false);
+  assert.deepEqual(outcome.lines.slice(1), [
+    "",
+    "intro",
+    "",
+    "# A",
+    "",
+    "body",
+    "--- end of section ---",
+  ]);
+  assert.equal(outcome.details.address, "(document)");
+  assert.equal(outcome.details.start, 4);
+  assert.equal(outcome.details.end, 9);
+  const outside = await read(text, { offset: 2 });
+  assert.equal(outside.isError, true);
+  assert.equal(outside.text, "offset 2 is outside (document) (lines 4-9)");
+});
+
+test("specs/markdown-tool.md#action-read: a document read of a file whose document has no line is rejected", async () => {
+  const empty = await read("", {});
+  assert.equal(empty.isError, true);
+  assert.equal(empty.text, "a.md has an empty document");
+  const onlyFrontmatter = await read("---\ntitle: x\n---\n", {});
+  assert.equal(onlyFrontmatter.isError, true);
+  assert.equal(onlyFrontmatter.text, "a.md has an empty document");
+});
+
+test("specs/markdown-tool.md#action-read: depth collapses a document read's deeper sections", async () => {
+  const outcome = await read(DOCUMENT, { depth: 2 });
+  assert.equal(outcome.isError, false);
+  assert.deepEqual(outcome.lines.slice(1), [
+    "# Doc",
+    "",
+    "intro",
+    "",
+    "## One",
+    "",
+    "body one",
+    "",
+    "### One A",
+    "[… 2 lines hidden: 10-11]",
+    "",
+    "### One B",
+    "[… 2 lines hidden: 14-15]",
+    "",
+    "## Two",
+    "",
+    "body two",
+    "--- end of section ---",
+  ]);
+});
+
+test("specs/markdown-tool.md#action-read: a document read pages with the cut marker and resumes by offset", async () => {
+  const outcome = await read(DOCUMENT, { limit: 5 });
+  assert.equal(outcome.isError, false);
+  assert.deepEqual(outcome.lines, [
+    `a.md · (document) · lines 1-19 · revision ${must(outcome.details.revision)}`,
+    "# Doc",
+    "",
+    "intro",
+    "",
+    "## One",
+    "--- cut: continue with offset 6 ---",
+  ]);
+  assert.equal(outcome.details.next, 6);
+  const resumed = await read(DOCUMENT, { offset: 6 });
+  assert.equal(resumed.isError, false);
+  assert.deepEqual(resumed.lines.slice(1), [
+    ...DOCUMENT.split("\n").slice(5, -1),
+    "--- end of section ---",
+  ]);
+});

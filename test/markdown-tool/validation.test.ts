@@ -71,11 +71,6 @@ const cases: Case[] = [
     error: "section must be a non-empty string",
   },
   {
-    name: "read without section or sections",
-    params: { action: "read", path: head },
-    error: "read requires section or sections",
-  },
-  {
     name: "read with both section and sections",
     params: { action: "read", path: head, section: "A", sections: ["A"] },
     error: "section and sections cannot both be given",
@@ -598,6 +593,8 @@ test("specs/markdown-tool.md#validation: a valid call of each action passes the 
     assert.equal(outline.isError, false, outline.text);
     const read = await call(instance, dir, { action: "read", path: "a.md", section: "A" });
     assert.equal(read.isError, false, read.text);
+    const whole = await call(instance, dir, { action: "read", path: "a.md" });
+    assert.equal(whole.isError, false, whole.text);
     const preamble = await call(instance, dir, {
       action: "edit",
       path: "a.md",

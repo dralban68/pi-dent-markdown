@@ -55,11 +55,11 @@ export type ToolResult = AgentToolResult<Record<string, unknown>>;
 
 /** The tool's `description` (specs/markdown-tool.md#model-facing-texts). */
 export const MARKDOWN_DESCRIPTION =
-  'Outline, read, and restructure a Markdown file by its headings; use it instead of the `read` tool for Markdown files. For a long file, outline first and read only the sections you need. Its outline action lists the sections with their line ranges; read returns one or more sections; links lists the links, images, autolinks, and link definitions of the file or a section with their lines and destinations, plus unused definitions and references to missing ones, for you to check, and checks no target itself; edit replaces, inserts, deletes, moves, renames, or re-levels whole sections without quoting their old text, fits each placed section to the level of its new place, and applies its operations in order, all or none. Name a section by its heading text, its number ("3.1", "§3.1"), or a line copied from an outline or edit result; when that is not unique, put ancestor headings before it, joined by " > ". Numbered headings ("3.", "3.1") are renumbered to stay in sequence, and a section placed among them without a number gets one; a later operation of the same call names a renumbered section by its text without the number. To change words inside a section, use the `edit` tool.';
+  'Outline, read, and restructure a Markdown file by its headings; use it instead of the `read` tool for Markdown files. For a long file, outline first and read only the sections you need. Its outline action lists the sections with their line ranges; read returns the document or one or more sections; links lists the links, images, autolinks, and link definitions of the file or a section with their lines and destinations, plus unused definitions and references to missing ones, for you to check, and checks no target itself; edit replaces, inserts, deletes, moves, renames, or re-levels whole sections without quoting their old text, fits each placed section to the level of its new place, and applies its operations in order, all or none. Name a section by its heading text, its number ("3.1", "§3.1"), or a line copied from an outline or edit result; when that is not unique, put ancestor headings before it, joined by " > ". Numbered headings ("3.", "3.1") are renumbered to stay in sequence, and a section placed among them without a number gets one; a later operation of the same call names a renumbered section by its text without the number. To change words inside a section, use the `edit` tool.';
 
 /** The tool's `promptSnippet` (specs/markdown-tool.md#model-facing-texts). */
 export const MARKDOWN_PROMPT_SNIPPET =
-  "Outline, read, and edit Markdown files section by section: the default for reading and restructuring Markdown";
+  "Outline, read, and edit Markdown files: the default for reading and restructuring Markdown";
 
 /** The `description` of each parameter, verbatim from specs/markdown-tool.md#model-facing-texts. */
 export const MARKDOWN_PARAMETER_DESCRIPTIONS = {
@@ -67,7 +67,7 @@ export const MARKDOWN_PARAMETER_DESCRIPTIONS = {
     "outline: list the sections with their line ranges. read: return one or more sections' text. edit: apply structural operations. links: list the links and their destinations.",
   path: "Path to the Markdown file (relative or absolute).",
   section:
-    "outline and links: only this section and its subsections. read: the section to return (required unless sections is given); (preamble) names the text before the first heading, for read and links.",
+    "outline and links: only this section and its subsections. read: the section to return; absent: the whole document. (preamble) names the text before the first heading, for read and links.",
   sections:
     "For read: multiple sections to return in one call, sharing the line and character budget; exclusive with section and offset. To continue a cut section, call read with section and that section's offset.",
   depth:

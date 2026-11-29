@@ -184,7 +184,7 @@ test("links reports empty results, empty-scope offsets, and paged complete resul
   );
 });
 
-test("links validates unsupported fields and checks 3, 6, and 8 before file access", async () => {
+test("links validates unsupported fields and checks 3, 5, and 7 before file access", async () => {
   for (const [params, expected] of [
     [{ depth: 2 }, "depth is not valid for action links"],
     [{ section: "" }, "section must be a non-empty string"],

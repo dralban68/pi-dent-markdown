@@ -179,7 +179,7 @@ export function contentBlockOf(content: string): ContentBlock {
   return { lines: raw.slice(start, end), offset: start };
 }
 
-/** A line of a content block is a marker a `read` result left, not file text (specs/markdown-tool.md#validation, check 22). */
+/** A line of a content block is a marker a `read` result left, not file text (specs/markdown-tool.md#validation, check 26). */
 const READ_MARKERS: readonly RegExp[] = [
   /^\[\u2026 [0-9]+ lines hidden: [0-9]+-[0-9]+\]$/,
   /^--- cut: continue with offset [0-9]+ ---$/,
@@ -187,7 +187,7 @@ const READ_MARKERS: readonly RegExp[] = [
   / · lines [0-9]+-[0-9]+ · revision [0-9a-f]{8}$/,
 ];
 
-/** The line of a content block that is a marker of a `read` result, or undefined (specs/markdown-tool.md#validation, check 22). */
+/** The line of a content block that is a marker of a `read` result, or undefined (specs/markdown-tool.md#validation, check 26). */
 function markerLine(block: ContentBlock): number | undefined {
   for (let index = 0; index < block.lines.length; index += 1) {
     const line = block.lines[index];
@@ -361,9 +361,6 @@ export function checkMarkdownCall(params: unknown): ValidatedCall {
   if (action === "read") {
     if (sectionValue !== undefined && sectionsValue !== undefined) {
       return { kind: "error", message: "section and sections cannot both be given" };
-    }
-    if (sectionValue === undefined && sectionsValue === undefined) {
-      return { kind: "error", message: "read requires section or sections" };
     }
   }
   if (sectionValue !== undefined && (section === undefined || section === "")) {
@@ -605,6 +602,8 @@ interface ReadTarget {
   address: string;
   level: number | null;
   addressed: number | undefined;
+  /** True for the document target, the read range of a call with no `section` (specs/markdown-tool.md#action-read). */
+  document: boolean;
 }
 
 function resolveReadTarget(
@@ -621,6 +620,7 @@ function resolveReadTarget(
       address: "(preamble)",
       level: null,
       addressed: undefined,
+      document: false,
     };
   }
   const resolved = resolveForRead(model, target, display);
@@ -635,6 +635,7 @@ function resolveReadTarget(
     address: section.address,
     level: section.level,
     addressed: section.index,
+    document: false,
   };
 }
 
@@ -666,14 +667,7 @@ function readResult(
     let remainingChars = READ_CHARACTERS;
     let totalShownLines = 0;
     for (const target of targets) {
-      const display_ = displayLines(
-        model,
-        loaded.lines,
-        target.addressed,
-        validated.depth,
-        target.start,
-        target.end,
-      );
+      const display_ = displayLines(model, loaded.lines, target, validated.depth);
       const shown: DisplayLine[] = [];
       let position = 0;
       while (position < display_.length && remainingLines > 0) {
@@ -735,14 +729,31 @@ function readResult(
       isError: false,
     };
   }
-  const resolved = resolveReadTarget(model, validated.section ?? "", display);
-  if ("error" in resolved) return failure(resolved.error);
-  const { start, end, address, level, addressed } = resolved;
+  let target: ReadTarget;
+  if (validated.section === undefined) {
+    // The document read (specs/markdown-tool.md#action-read): every line of the document, the
+    // lines after the frontmatter.
+    const start = (model.frontmatter?.end ?? 0) + 1;
+    if (start > model.lineCount) return failure(`${display} has an empty document`);
+    target = {
+      start,
+      end: model.lineCount,
+      address: "(document)",
+      level: null,
+      addressed: undefined,
+      document: true,
+    };
+  } else {
+    const resolved = resolveReadTarget(model, validated.section, display);
+    if ("error" in resolved) return failure(resolved.error);
+    target = resolved;
+  }
+  const { start, end, address, level } = target;
   const offset = validated.offset ?? start;
   if (offset < start || offset > end) {
     return failure(`offset ${offset} is outside ${address} (lines ${start}-${end})`);
   }
-  const display_ = displayLines(model, loaded.lines, addressed, validated.depth, start, end);
+  const display_ = displayLines(model, loaded.lines, target, validated.depth);
   let position = 0;
   while (position < display_.length) {
     const line = display_[position];
@@ -958,17 +969,17 @@ interface DisplayLine {
 function displayLines(
   model: DocModel,
   lines: readonly TextLine[],
-  addressed: number | undefined,
+  target: ReadTarget,
   depth: number | undefined,
-  start: number,
-  end: number,
 ): DisplayLine[] {
+  const { addressed, start, end, document } = target;
   const collapsed = new Set<number>();
-  if (depth !== undefined && addressed !== undefined) {
+  if (depth !== undefined) {
     for (const section of model.sections) {
       if (section.index === addressed) continue;
       if (section.level <= depth) continue;
-      if (!isWithin(model, section.index, addressed)) continue;
+      if (!document && (addressed === undefined || !isWithin(model, section.index, addressed)))
+        continue;
       let parent = section.parent;
       let blocked = false;
       while (parent !== undefined && parent !== addressed) {
