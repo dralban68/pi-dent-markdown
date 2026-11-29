@@ -88,7 +88,7 @@ the error text of the first failing check, in this order, before the file is rea
 | 1   | A field other than `action` and `path` that the action does not accept is present (first such field in table order of [parameter schema](#parameters)) | `<field> is not valid for action <action>`                                                    |
 | 2   | `path` is empty after trimming                                                                                                                         | `path must be a non-empty string`                                                             |
 | 3   | `path` holds `#` for an action other than `read`                                                                                                       | `a fragment in path is not valid for action <action>`                                         |
-| 4   | `read`: the path's fragment is empty or not an id ([parsing](#parsing))                                                                                | `path fragment must be a heading id`                                                          |
+| 4   | `read`: the path's fragment is empty or not an id component's fragment ([section addresses](#section-addresses))                                       | `path fragment must be a heading id`                                                          |
 | 5   | `read`: the file path of a fragment path is empty after trimming                                                                                       | `path must be a non-empty string`                                                             |
 | 6   | `read`: the path holds `#` and `section` or `sections` is given                                                                                        | `a path fragment and section cannot both be given`                                            |
 | 7   | `read`: both `section` and `sections` are present                                                                                                      | `section and sections cannot both be given`                                                   |
@@ -196,8 +196,8 @@ home directory, resolves against the working directory of the invoking session w
 relative. Any file is read as Markdown, whatever its name. `<path>` in a result or error text is
 the trimmed `path` as given. For `read`, a `path` that holds `#` splits at its first `#` into the
 file path and the fragment; the file path resolves as this section gives, and the fragment names
-a section of the file by its heading id, as `section: "#<fragment>"` would
-([section addresses](#section-addresses)); the file path is trimmed, and a file path that is empty
+a section of the file by its heading id attribute or its slug ([parsing](#parsing)), as
+`section: "#<fragment>"` would ([section addresses](#section-addresses)); the file path is trimmed, and a file path that is empty
 after trimming is rejected by [validation](#validation) as an empty path. `<path>` in a result or error text of such a call is
 the file path. After the checks of [validation](#validation), the call MUST be rejected as a tool
 error, the first failure reported, in this order:
@@ -263,6 +263,17 @@ none ([CommonMark], Sections 4.4 to 4.6).
   `.`. A heading's text without its id attribute is its heading text with the attribute and the
   spaces and tabs before it removed, or its heading text when it has none. The attribute stays
   part of the heading text and of the component ([section addresses](#section-addresses)) that results show.
+- A heading's formed slug comes from its heading text without its id attribute: the text between
+  each pair of backticks is kept and the backticks removed, every `*` and `_` outside such a pair
+  is removed, the result is converted by ECMAScript `String.prototype.toLowerCase` ([ECMA-262]),
+  every character that is not a Unicode letter or number, `_`, `-`, or a space is removed, and
+  every maximal run of spaces becomes one `-`. A maximal run of `-` becomes one `-`, and leading
+  and trailing `-` are removed: unlike the anchor GitHub generates, hyphens collapse and are
+  trimmed, an intentional departure, so `## A -- B` has the formed slug `a-b`.
+- The issued strings of a document start as the id of each heading's id attribute, taken as
+  written; no id is issued with a suffix. Then, in document order, each heading is issued its
+  slug: the first of its formed slug, `<slug>-1`, `<slug>-2`, … that no issued string holds, and
+  that string is the heading's slug; a heading whose formed slug is empty is issued none.
 
 > Note (non-normative): the dev repo standard ends every numbered heading of a spec with an id
 > attribute, as in `## 5. Checks {#checks}`, and cites the section by that id.
@@ -344,11 +355,15 @@ component before they are compared. Matching runs in up to four steps:
    runs of the digits `0` to `9` joined by single `.` characters, optionally followed by one more
    `.`, and nothing else; its number is the sequence of integers its runs denote.
 
-In every step, a section's component is compared as it is and, when its heading has an id
-attribute ([parsing](#parsing)), with that attribute and the spaces and tabs before it removed; it
+An id component is a component that is `#` followed by a fragment, and nothing else; the fragment
+is one or more Unicode letters or numbers, `_`, `-`, and `.`. An address holding an id component
+resolves before the four steps: its id components — the last one and any among the others — match
+only a heading's id attribute ([parsing](#parsing)), every other component as at step 1, and when
+any section matches, this match decides, several as the several-sections case below. When none
+matches, the four steps run. In every step, a section's component is compared as it is and, when
+its heading has an id attribute, with that attribute and the spaces and tabs before it removed; it
 matches when either does. At step 1 an id component also matches a section whose heading's id
-attribute holds its id: an id component is a component that is `#` followed by an `<id>` as
-[parsing](#parsing) gives it, and nothing else.
+attribute holds its id, or whose slug is the component's fragment.
 
 In an `edit` call, an operation's address without a line range, whose last component is not an
 id component, that resolves to a section `S`
@@ -809,7 +824,7 @@ path, which may be empty, and the target fragment. The target path is cut at its
 percent-decoded, malformed escapes staying as written, and, when not empty, resolves against the
 directory of the file, an absolute one as given; empty names the file itself. A destination with
 no fragment has a target that need only exist: the call stats the target file, and a directory is
-a target like a regular file. A destination with a fragment names a heading id attribute
+a target like a regular file. A destination with a fragment names a heading id attribute or a slug
 ([parsing](#parsing)) of the target document, compared exactly; its target file is read as
 [file access](#file-access) bounds it, its failure a verdict of the item, never an error of the
 call. The call reads and parses a target file once, whatever number of its destinations it
@@ -825,7 +840,7 @@ line, `<verdict>` being, in the order of the checks:
 | With a fragment: the target file is over the size limit of [file access](#file-access) | `target "<path>" is over the file size limit` |
 | With a fragment: the target file is not UTF-8 text                                     | `target "<path>" is not UTF-8 text`           |
 | Any other failure of a stat or of a read                                               | `cannot read target "<path>": <code>`         |
-| The fragment names no heading id of the target document                                | `no heading "#<fragment>" in <where>`         |
+| The fragment names no heading id and no slug of the target document                    | `no heading "#<fragment>" in <where>`         |
 
 `<path>` is the target path after the cut and the decoding; `<fragment>` the target fragment;
 `<code>` the error code the file system reports, else its message; `<where>` the target path, or
@@ -959,17 +974,17 @@ shipped file makes at runtime resolves under a clean install, either to a packag
   argument to the type the schema names is the host's.
 - A `read` path that names a file whose name holds `#` cannot reach it: the first `#` starts the
   fragment ([file access](#file-access)).
-- A target fragment of [targets](#link-targets) is compared to heading ids as written, without
-  percent-decoding.
+- A target fragment of [targets](#link-targets) is compared to the target document's issued
+  strings as written, without percent-decoding.
 - A destination that starts like a Windows drive path, such as `C:\x`, holds a scheme by
   [targets](#link-targets) and is never checked.
 - `~` is not expanded in a target path of [targets](#link-targets), and an absolute one resolves
   on the host that runs the tool.
 - A target file that changes between its read and the result is not detected; no revision is
   taken of a target.
-- A target fragment of [targets](#link-targets) names a heading id attribute only; an anchor a
-  generator derives from the heading text, such as the slug of `## Installation`, names no heading
-  and gets its verdict.
+- A heading's slug depends on the headings before it: an edit that renames a heading, or changes
+  an earlier heading's text or position, can change the slug, and a fragment that named the
+  heading names another section or none.
 - A target file of [targets](#link-targets) is read from the file system directly; a file reader a
   consumer's runtime reads the call's own file with, it does not read targets with.
 - A file whose name holds `?` cannot be a target: the cut at `?` takes it for a query.
