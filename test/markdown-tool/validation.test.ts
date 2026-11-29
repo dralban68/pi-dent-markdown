@@ -86,7 +86,13 @@ const cases: Case[] = [
     params: { action: "read", path: "a.md#" },
     error: "path fragment must be a heading id",
   },
-  // 5: a fragment and a section.
+  // 5: the file path of a fragment path.
+  {
+    name: "read refuses a fragment without a file path",
+    params: { action: "read", path: "#x" },
+    error: "path must be a non-empty string",
+  },
+  // 6: a fragment and a section.
   {
     name: "read refuses a fragment and a section",
     params: { action: "read", path: "a.md#x", section: "A" },
@@ -97,7 +103,7 @@ const cases: Case[] = [
     params: { action: "read", path: "a.md#x", sections: ["A"] },
     error: "a path fragment and section cannot both be given",
   },
-  // 6 to 9, 11, and 14: section and sections.
+  // 7 to 10, 12, and 15: section and sections.
   {
     name: "links rejects an empty section",
     params: { action: "links", path: head, section: "  " },
@@ -138,7 +144,7 @@ const cases: Case[] = [
     params: { action: "outline", path: head, section: "" },
     error: "section must be a non-empty string",
   },
-  // 10: the named section.
+  // 11: the named section.
   {
     name: "outline names (document)",
     params: { action: "outline", path: head, section: "(document)" },
@@ -154,7 +160,7 @@ const cases: Case[] = [
     params: { action: "read", path: head, section: "(document)" },
     error: "(document) is not valid as the section of read",
   },
-  // 12: depth.
+  // 13: depth.
   {
     name: "depth of 0",
     params: { action: "outline", path: head, depth: 0 },
@@ -170,7 +176,7 @@ const cases: Case[] = [
     params: { action: "outline", path: head, depth: 2.5 },
     error: "depth must be an integer from 1 to 6",
   },
-  // 13 and 15: offset.
+  // 14 and 16: offset.
   {
     name: "links rejects a negative offset",
     params: { action: "links", path: head, offset: -1 },
@@ -196,7 +202,7 @@ const cases: Case[] = [
     params: { action: "read", path: head, section: "A", offset: -3 },
     error: "offset must be a positive integer",
   },
-  // 16 and 17: limit.
+  // 17 and 18: limit.
   {
     name: "links rejects a limit above 500",
     params: { action: "links", path: head, limit: 501 },
@@ -222,7 +228,7 @@ const cases: Case[] = [
     params: { action: "read", path: head, section: "A", limit: 2001 },
     error: "limit must be an integer from 1 to 2000",
   },
-  // 18 and 19: revision and operations.
+  // 19 and 20: revision and operations.
   {
     name: "edit without revision",
     params: { action: "edit", path: head, operations: [{ op: "delete", section: "A" }] },
@@ -256,7 +262,7 @@ const cases: Case[] = [
     params: { action: "edit", path: head, revision: "deadbeef" },
     error: "operations must hold 1 to 50 operations",
   },
-  // 20: a field the op does not accept.
+  // 21: a field the op does not accept.
   {
     name: "delete rejects content",
     params: {
@@ -277,7 +283,7 @@ const cases: Case[] = [
     },
     error: "operations[0]: content is not valid for op rename",
   },
-  // 21: a field the op requires.
+  // 22: a field the op requires.
   {
     name: "rename without heading",
     params: {
@@ -303,7 +309,7 @@ const cases: Case[] = [
     params: { action: "edit", path: head, revision: "deadbeef", operations: [{ op: "insert" }] },
     error: "operations[0]: op insert requires position",
   },
-  // 22: an empty address.
+  // 23: an empty address.
   {
     name: "delete with a blank section",
     params: {
@@ -324,7 +330,7 @@ const cases: Case[] = [
     },
     error: "operations[0]: at must be a non-empty string",
   },
-  // 23: a named address.
+  // 24: a named address.
   {
     name: "delete names (document)",
     params: {
@@ -355,7 +361,7 @@ const cases: Case[] = [
     },
     error: "operations[0]: (preamble) is not valid as the at of op insert",
   },
-  // 24: at (document) with a side position.
+  // 25: at (document) with a side position.
   {
     name: "at (document) before",
     params: {
@@ -366,7 +372,7 @@ const cases: Case[] = [
     },
     error: "operations[0]: at (document) takes position first or last",
   },
-  // 25: the heading.
+  // 26: the heading.
   {
     name: "blank heading",
     params: {
@@ -397,7 +403,7 @@ const cases: Case[] = [
     },
     error: "operations[0]: heading must be one non-empty line",
   },
-  // 26: the level.
+  // 27: the level.
   {
     name: "level of 7",
     params: {
@@ -408,7 +414,7 @@ const cases: Case[] = [
     },
     error: "operations[0]: level must be an integer from 1 to 6",
   },
-  // 27: content that does not start with a heading line.
+  // 28: content that does not start with a heading line.
   {
     name: "insert content without a heading",
     params: {
@@ -439,7 +445,7 @@ const cases: Case[] = [
     },
     error: "operations[0]: content must start with a heading line",
   },
-  // 28: content of more than one section.
+  // 29: content of more than one section.
   {
     name: "insert content with a second heading at the same level",
     params: {
@@ -462,7 +468,7 @@ const cases: Case[] = [
     },
     error: "operations[0]: content must be one section: line 7 is a heading of level 2",
   },
-  // 29: replace_body content with a heading.
+  // 30: replace_body content with a heading.
   {
     name: "replace_body content with a heading",
     params: {
@@ -473,7 +479,7 @@ const cases: Case[] = [
     },
     error: "operations[0]: replace_body content must contain no heading: line 3 is one",
   },
-  // 30: a marker of a read result.
+  // 31: a marker of a read result.
   {
     name: "content with the end marker",
     params: {

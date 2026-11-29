@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { execSync } from "node:child_process";
 import { join } from "node:path";
 import { test } from "node:test";
 import { cleanupRoots, tempDir, write } from "./support.ts";
@@ -224,7 +225,7 @@ test("links validates unsupported fields and checks 6, 8, and 10 before file acc
 
 test("links inventories GFM literal autolinks and collapsed and shortcut image references", async () => {
   const source =
-    "www.example.com, https://example.com/a). user@example.com\n![collapsed][] ![shortcut] [missing][] ![missing-image][]\n\n[collapsed]: /c\n[shortcut]: /s";
+    "www.example.com, https://example.com/a). user@example.com\n![collapsed][] ![shortcut] [missing][] ![missing-image][]\n\n[collapsed]: c.md\n[shortcut]: s.md";
   const result = await run(source);
   assert.deepEqual((result.details as { items: unknown[] }).items, [
     { line: 1, kind: "autolink", destination: "www.example.com" },
@@ -233,16 +234,16 @@ test("links inventories GFM literal autolinks and collapsed and shortcut image r
     {
       line: 2,
       kind: "image-reference",
-      destination: "/c",
+      destination: "c.md",
       label: "collapsed",
-      broken: 'target "/c" not found',
+      broken: 'target "c.md" not found',
     },
     {
       line: 2,
       kind: "image-reference",
-      destination: "/s",
+      destination: "s.md",
       label: "shortcut",
-      broken: 'target "/s" not found',
+      broken: 'target "s.md" not found',
     },
     { line: 2, kind: "undefined-reference", label: "missing" },
     { line: 2, kind: "undefined-reference", label: "missing-image" },
@@ -272,7 +273,7 @@ test("links preserves raw markup, flattens controls, and cuts both text and labe
 
 test("links preserves brackets inside inline markup and inventories image descriptions", async () => {
   const source =
-    '[a `]` <span title="[x]"> b](url)\n![a [b](foo]bar) ![nested][id]](img)\n\n[id]: /nested';
+    '[a `]` <span title="[x]"> b](url)\n![a [b](foo]bar) ![nested][id]](img)\n\n[id]: nested.md';
   const result = await run(source, {}, { url: "", img: "", "foo]bar": "" });
   assert.deepEqual((result.details as { items: unknown[] }).items, [
     { line: 1, kind: "link", destination: "url", text: 'a `]` <span title="[x]"> b' },
@@ -281,33 +282,33 @@ test("links preserves brackets inside inline markup and inventories image descri
     {
       line: 2,
       kind: "image-reference",
-      destination: "/nested",
+      destination: "nested.md",
       label: "id",
       text: "nested",
-      broken: 'target "/nested" not found',
+      broken: 'target "nested.md" not found',
     },
   ]);
 });
 
 test("links matches normalized labels and finds missing escaped and quoted multiline labels", async () => {
   const source =
-    "[full][Straße]\n\n[STRASSE]: /first\n[Straße]: /duplicate\n\n[x][a\\[b\\]]\n\n> [quote][multi\n> label]";
+    "[full][Straße]\n\n[STRASSE]: first.md\n[Straße]: duplicate.md\n\n[x][a\\[b\\]]\n\n> [quote][multi\n> label]";
   const result = await run(source);
   assert.deepEqual((result.details as { items: unknown[] }).items, [
     {
       line: 1,
       kind: "reference",
-      destination: "/first",
+      destination: "first.md",
       label: "Straße",
       text: "full",
-      broken: 'target "/first" not found',
+      broken: 'target "first.md" not found',
     },
     {
       line: 4,
       kind: "unused-definition",
-      destination: "/duplicate",
+      destination: "duplicate.md",
       label: "Straße",
-      broken: 'target "/duplicate" not found',
+      broken: 'target "duplicate.md" not found',
     },
     { line: 6, kind: "undefined-reference", label: "a\\[b\\]", text: "x" },
     { line: 8, kind: "undefined-reference", label: "multi > label", text: "quote" },
@@ -391,27 +392,76 @@ test("specs/markdown-tool.md#link-targets: external destinations and autolinks a
   for (const item of details.items) assert.equal("broken" in item, false);
 });
 
-test("specs/markdown-tool.md#link-targets: a directory target is not a readable file", async () => {
+test("specs/markdown-tool.md#link-targets: a target with no fragment need only exist", async () => {
   const root = tempDir();
   try {
-    write(root, "doc.md", "[x](sub)");
+    write(root, "doc.md", "[d](sub) [f](fifo) [b](bin.dat) [big](big.md)");
     mkdirSync(join(root, "sub"));
+    execSync(`mkfifo ${JSON.stringify(join(root, "fifo"))}`);
+    writeFileSync(join(root, "bin.dat"), Uint8Array.of(0xff));
+    writeFileSync(join(root, "big.md"), Buffer.alloc(4194305).toString("latin1"));
     const result = await markdownRuntime().execute({
       params: { action: "links", path: "doc.md" },
       cwd: root,
       signal: undefined,
     });
-    assert.equal(
-      (result.details as { items: Array<Record<string, unknown>> }).items[0]?.broken,
-      'cannot read target "sub": EISDIR',
-    );
-    assert.equal((result.details as { broken: number }).broken, 1);
+    const details = result.details as { broken: number; items: Array<Record<string, unknown>> };
+    assert.equal(details.broken, 0);
+    for (const item of details.items) assert.equal("broken" in item, false);
   } finally {
     cleanupRoots();
   }
 });
 
-test("specs/markdown-tool.md#link-targets: verdicts cover every item, paging shows them, and the cap is reported", async () => {
+test("specs/markdown-tool.md#link-targets: a fragment read of a target that is no file gets its verdict", async (t) => {
+  if (process.getuid?.() === 0) t.skip("chmod cannot block reads for root");
+  const root = tempDir();
+  try {
+    write(root, "doc.md", "[d](sub#a) [f](fifo#a) [b](bin.dat#a) [big](big.md#a) [l](locked.md#a)");
+    mkdirSync(join(root, "sub"));
+    execSync(`mkfifo ${JSON.stringify(join(root, "fifo"))}`);
+    writeFileSync(join(root, "bin.dat"), Uint8Array.of(0xff));
+    writeFileSync(join(root, "big.md"), Buffer.alloc(4194305).toString("latin1"));
+    writeFileSync(join(root, "locked.md"), "text");
+    chmodSync(join(root, "locked.md"), 0o000);
+    const result = await markdownRuntime().execute({
+      params: { action: "links", path: "doc.md" },
+      cwd: root,
+      signal: undefined,
+    });
+    const verdictOf = (destination: string): unknown =>
+      (result.details as { items: Array<Record<string, unknown>> }).items.find(
+        (item) => item.destination === destination,
+      )?.broken;
+    assert.equal(verdictOf("sub#a"), 'cannot read target "sub": EISDIR');
+    assert.equal(verdictOf("fifo#a"), 'target "fifo" is not a regular file');
+    assert.equal(verdictOf("bin.dat#a"), 'target "bin.dat" is not UTF-8 text');
+    assert.equal(verdictOf("big.md#a"), 'target "big.md" is over the file size limit');
+    assert.equal(verdictOf("locked.md#a"), 'cannot read target "locked.md": EACCES');
+    assert.equal((result.details as { broken: number }).broken, 5);
+  } finally {
+    cleanupRoots();
+  }
+});
+
+test("specs/markdown-tool.md#link-targets: an autolink is never checked, alone or beside a link with its text", async () => {
+  const result = await run("[x](www.example.com) www.example.com");
+  const details = result.details as { broken: number; items: Array<Record<string, unknown>> };
+  assert.equal(details.broken, 1);
+  assert.equal(details.items[0]?.broken, 'target "www.example.com" not found');
+  assert.equal("broken" in (details.items[1] ?? {}), false);
+  assert.match(textOf(result), /1 autolink www\.example\.com$/);
+});
+
+test("specs/markdown-tool.md#link-targets: a target path is cut at a query and percent-decoded, and one with two slashes is never checked", async () => {
+  const source = "[q](target.md?plain=1) [p](my%20file.md) [s](//host/x.md)";
+  const result = await run(source, {}, { "target.md": "", "my file.md": "" });
+  const details = result.details as { broken: number; items: Array<Record<string, unknown>> };
+  assert.equal(details.broken, 0);
+  for (const item of details.items) assert.equal("broken" in item, false);
+});
+
+test("specs/markdown-tool.md#link-targets: verdicts cover every item, shown or not", async () => {
   const paged = await run("[a](ma) [b](mb)", { limit: 1 });
   const pagedDetails = paged.details as { broken: number; items: Array<Record<string, unknown>> };
   assert.equal(pagedDetails.broken, 2);
@@ -420,13 +470,14 @@ test("specs/markdown-tool.md#link-targets: verdicts cover every item, paging sho
     textOf(paged),
     `doc.md · (document) · 2 items · revision ${revision("[a](ma) [b](mb)")}\n1 link ma · a · target "ma" not found\nMore items follow: repeat the call with offset: 1`,
   );
-  const source = Array.from({ length: 51 }, (_, i) => `[a${i}](m${i}.md)`).join(" ");
-  const capped = await run(source);
+});
+
+test("specs/markdown-tool.md#link-targets: destinations beyond the first 50 are unchecked and reported before More items follow", async () => {
+  const source = Array.from({ length: 52 }, (_, i) => `[a${i}](m${i}.md)`).join(" ");
+  const capped = await run(source, { limit: 1 });
   assert.equal(
-    textOf(capped).includes(
-      "1 targets were not checked: the call checks at most 50 unique targets",
-    ),
-    true,
+    textOf(capped),
+    `doc.md · (document) · 52 items · revision ${revision(source)}\n1 link m0.md · a0 · target "m0.md" not found\n2 targets were not checked: the call checks at most 50 unique targets\nMore items follow: repeat the call with offset: 1`,
   );
   assert.equal((capped.details as { broken: number }).broken, 50);
 });

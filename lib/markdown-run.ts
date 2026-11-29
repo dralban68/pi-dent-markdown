@@ -183,7 +183,7 @@ export function contentBlockOf(content: string): ContentBlock {
 /** A heading id attribute's id: an ASCII letter, then letters, digits, `-`, `_`, and `.` (specs/markdown-tool.md#parsing). */
 const HEADING_ID = /^[A-Za-z][A-Za-z0-9._-]*$/;
 
-/** A line of a content block is a marker a `read` result left, not file text (specs/markdown-tool.md#validation, check 30). */
+/** A line of a content block is a marker a `read` result left, not file text (specs/markdown-tool.md#validation, check 31). */
 const READ_MARKERS: readonly RegExp[] = [
   /^\[\u2026 [0-9]+ lines hidden: [0-9]+-[0-9]+\]$/,
   /^--- cut: continue with offset [0-9]+ ---$/,
@@ -191,7 +191,7 @@ const READ_MARKERS: readonly RegExp[] = [
   / · lines [0-9]+-[0-9]+ · revision [0-9a-f]{8}$/,
 ];
 
-/** The line of a content block that is a marker of a `read` result, or undefined (specs/markdown-tool.md#validation, check 30). */
+/** The line of a content block that is a marker of a `read` result, or undefined (specs/markdown-tool.md#validation, check 31). */
 function markerLine(block: ContentBlock): number | undefined {
   for (let index = 0; index < block.lines.length; index += 1) {
     const line = block.lines[index];
@@ -367,6 +367,9 @@ export function checkMarkdownCall(params: unknown): ValidatedCall {
     }
     if (!HEADING_ID.test(path.slice(hash + 1))) {
       return { kind: "error", message: "path fragment must be a heading id" };
+    }
+    if (path.slice(0, hash).trim() === "") {
+      return { kind: "error", message: "path must be a non-empty string" };
     }
     const sectionValue = present(fields, "section");
     const sectionsValue = present(fields, "sections");
@@ -860,18 +863,11 @@ function linksResult(
   const items = documentLinks(source, frontmatterLines).filter(
     (item) => item.line >= start && item.line <= end,
   );
-  // The unique destinations in first-occurrence order; autolinks have no target (specs/markdown-tool.md#link-targets).
-  const destinations: string[] = [];
-  const seen = new Set<string>();
-  for (const item of items) {
-    if (item.kind === "autolink" || item.destination === undefined) continue;
-    if (seen.has(item.destination)) continue;
-    seen.add(item.destination);
-    destinations.push(item.destination);
-  }
-  const { verdicts, unchecked } = checkTargets(destinations, dirname(absolute), model);
+  const { verdicts, unchecked } = checkTargets(items, dirname(absolute), model);
   const verdictOf = (item: LinkItem): string | undefined =>
-    item.destination === undefined ? undefined : verdicts.get(item.destination);
+    item.kind === "autolink" || item.destination === undefined
+      ? undefined
+      : verdicts.get(item.destination);
   const broken = items.filter((item) => verdictOf(item) !== undefined).length;
   const total = items.length;
   if (validated.offset > 0 && validated.offset >= total) {

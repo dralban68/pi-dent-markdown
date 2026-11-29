@@ -89,43 +89,44 @@ the error text of the first failing check, in this order, before the file is rea
 | 2   | `path` is empty after trimming                                                                                                                         | `path must be a non-empty string`                                                             |
 | 3   | `path` holds `#` for an action other than `read`                                                                                                       | `a fragment in path is not valid for action <action>`                                         |
 | 4   | `read`: the path's fragment is empty or not an id ([parsing](#parsing))                                                                                | `path fragment must be a heading id`                                                          |
-| 5   | `read`: the path holds `#` and `section` or `sections` is given                                                                                        | `a path fragment and section cannot both be given`                                            |
-| 6   | `read`: both `section` and `sections` are present                                                                                                      | `section and sections cannot both be given`                                                   |
-| 7   | `section` is present and empty after trimming (`outline`, `read`, `links`)                                                                             | `section must be a non-empty string`                                                          |
-| 8   | `read`: `sections` is present and is not a non-empty array                                                                                             | `sections must be a non-empty array of strings`                                               |
-| 9   | `read`: an element `sections[<i>]` is not a string or is empty after trimming                                                                          | `sections[<i>] must be a non-empty string`                                                    |
-| 10  | `section` is `(document)`, or `outline`: `section` is `(preamble)`                                                                                     | `<name> is not valid as the section of <action>`                                              |
-| 11  | `read`: an element `sections[<i>]` is `(document)`                                                                                                     | `sections[<i>]: (document) is not valid as the section of read`                               |
-| 12  | `depth` is present and not an integer from 1 to 6                                                                                                      | `depth must be an integer from 1 to 6`                                                        |
-| 13  | `outline`, `links`: `offset` is present and not a non-negative integer                                                                                 | `offset must be a non-negative integer`                                                       |
-| 14  | `read`: `offset` is present with `sections`                                                                                                            | `offset is not valid with sections`                                                           |
-| 15  | `read`: `offset` is present and not a positive integer                                                                                                 | `offset must be a positive integer`                                                           |
-| 16  | `outline`, `links`: `limit` is present and not an integer from 1 to 500                                                                                | `limit must be an integer from 1 to 500`                                                      |
-| 17  | `read`: `limit` is present and not an integer from 1 to 2000                                                                                           | `limit must be an integer from 1 to 2000`                                                     |
-| 18  | `edit`: `revision` is absent or, after trimming, not 8 lowercase hexadecimal digits                                                                    | `revision must be the 8-digit revision an outline, read, or edit result showed for this file` |
-| 19  | `edit`: `operations` is absent, is not an array, or holds fewer than 1 or more than 50 elements                                                        | `operations must hold 1 to 50 operations`                                                     |
+| 5   | `read`: the file path of a fragment path is empty after trimming                                                                                       | `path must be a non-empty string`                                                             |
+| 6   | `read`: the path holds `#` and `section` or `sections` is given                                                                                        | `a path fragment and section cannot both be given`                                            |
+| 7   | `read`: both `section` and `sections` are present                                                                                                      | `section and sections cannot both be given`                                                   |
+| 8   | `section` is present and empty after trimming (`outline`, `read`, `links`)                                                                             | `section must be a non-empty string`                                                          |
+| 9   | `read`: `sections` is present and is not a non-empty array                                                                                             | `sections must be a non-empty array of strings`                                               |
+| 10  | `read`: an element `sections[<i>]` is not a string or is empty after trimming                                                                          | `sections[<i>] must be a non-empty string`                                                    |
+| 11  | `section` is `(document)`, or `outline`: `section` is `(preamble)`                                                                                     | `<name> is not valid as the section of <action>`                                              |
+| 12  | `read`: an element `sections[<i>]` is `(document)`                                                                                                     | `sections[<i>]: (document) is not valid as the section of read`                               |
+| 13  | `depth` is present and not an integer from 1 to 6                                                                                                      | `depth must be an integer from 1 to 6`                                                        |
+| 14  | `outline`, `links`: `offset` is present and not a non-negative integer                                                                                 | `offset must be a non-negative integer`                                                       |
+| 15  | `read`: `offset` is present with `sections`                                                                                                            | `offset is not valid with sections`                                                           |
+| 16  | `read`: `offset` is present and not a positive integer                                                                                                 | `offset must be a positive integer`                                                           |
+| 17  | `outline`, `links`: `limit` is present and not an integer from 1 to 500                                                                                | `limit must be an integer from 1 to 500`                                                      |
+| 18  | `read`: `limit` is present and not an integer from 1 to 2000                                                                                           | `limit must be an integer from 1 to 2000`                                                     |
+| 19  | `edit`: `revision` is absent or, after trimming, not 8 lowercase hexadecimal digits                                                                    | `revision must be the 8-digit revision an outline, read, or edit result showed for this file` |
+| 20  | `edit`: `operations` is absent, is not an array, or holds fewer than 1 or more than 50 elements                                                        | `operations must hold 1 to 50 operations`                                                     |
 
-Then, for each operation in array order, checks 20 to 30; the first failure is reported:
+Then, for each operation in array order, checks 21 to 31; the first failure is reported:
 
 | #   | Check                                                                                                                                                                                                                                                                                                                                                                    | Error text                                                                                                                  |
 | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
-| 20  | A field other than `op` that the op does not accept is present (first such field in table order of [parameter schema](#parameters))                                                                                                                                                                                                                                      | `operations[<i>]: <field> is not valid for op <op>`                                                                         |
-| 21  | A field the op accepts is absent (first such field in table order)                                                                                                                                                                                                                                                                                                       | `operations[<i>]: op <op> requires <field>`                                                                                 |
-| 22  | `section` or `at` is empty after trimming (first in table order)                                                                                                                                                                                                                                                                                                         | `operations[<i>]: <field> must be a non-empty string`                                                                       |
-| 23  | `section` is `(document)`, or `section` is `(preamble)` and `op` is not `replace_body`, or `at` is `(preamble)` (first in table order)                                                                                                                                                                                                                                   | `operations[<i>]: <name> is not valid as the <field> of op <op>`                                                            |
-| 24  | `at` is `(document)` and `position` is `before` or `after`                                                                                                                                                                                                                                                                                                               | `operations[<i>]: at (document) takes position first or last`                                                               |
-| 25  | `heading` is empty after trimming or contains a line ending                                                                                                                                                                                                                                                                                                              | `operations[<i>]: heading must be one non-empty line`                                                                       |
-| 26  | `level` is not an integer from 1 to 6                                                                                                                                                                                                                                                                                                                                    | `operations[<i>]: level must be an integer from 1 to 6`                                                                     |
-| 27  | `replace`, `insert`: the content block ([line rules](#edit-line-rules)) is empty, or its first line is not the heading line of a heading of the block parsed alone ([line rules](#edit-line-rules))                                                                                                                                                                      | `operations[<i>]: content must start with a heading line`                                                                   |
-| 28  | `replace`, `insert`: another heading of the block parsed alone has a level not greater than the first heading's                                                                                                                                                                                                                                                          | `operations[<i>]: content must be one section: line <n> is a heading of level <l>`                                          |
-| 29  | `replace_body`: the block parsed alone has a heading                                                                                                                                                                                                                                                                                                                     | `operations[<i>]: replace_body content must contain no heading: line <n> is one`                                            |
-| 30  | `replace`, `insert`, `replace_body`: a line of the content block is, without leading and trailing spaces and tabs, `[… <k> lines hidden: <a>-<b>]`, `--- cut: continue with offset <c> ---`, or `--- end of section ---`, or ends with ` · lines <a>-<b> · revision <r>`, `<k>`, `<a>`, `<b>`, and `<c>` being decimal integers and `<r>` 8 lowercase hexadecimal digits | `operations[<i>]: content line <n> is a marker of read, not file text; read the section without depth and to its end first` |
+| 21  | A field other than `op` that the op does not accept is present (first such field in table order of [parameter schema](#parameters))                                                                                                                                                                                                                                      | `operations[<i>]: <field> is not valid for op <op>`                                                                         |
+| 22  | A field the op accepts is absent (first such field in table order)                                                                                                                                                                                                                                                                                                       | `operations[<i>]: op <op> requires <field>`                                                                                 |
+| 23  | `section` or `at` is empty after trimming (first in table order)                                                                                                                                                                                                                                                                                                         | `operations[<i>]: <field> must be a non-empty string`                                                                       |
+| 24  | `section` is `(document)`, or `section` is `(preamble)` and `op` is not `replace_body`, or `at` is `(preamble)` (first in table order)                                                                                                                                                                                                                                   | `operations[<i>]: <name> is not valid as the <field> of op <op>`                                                            |
+| 25  | `at` is `(document)` and `position` is `before` or `after`                                                                                                                                                                                                                                                                                                               | `operations[<i>]: at (document) takes position first or last`                                                               |
+| 26  | `heading` is empty after trimming or contains a line ending                                                                                                                                                                                                                                                                                                              | `operations[<i>]: heading must be one non-empty line`                                                                       |
+| 27  | `level` is not an integer from 1 to 6                                                                                                                                                                                                                                                                                                                                    | `operations[<i>]: level must be an integer from 1 to 6`                                                                     |
+| 28  | `replace`, `insert`: the content block ([line rules](#edit-line-rules)) is empty, or its first line is not the heading line of a heading of the block parsed alone ([line rules](#edit-line-rules))                                                                                                                                                                      | `operations[<i>]: content must start with a heading line`                                                                   |
+| 29  | `replace`, `insert`: another heading of the block parsed alone has a level not greater than the first heading's                                                                                                                                                                                                                                                          | `operations[<i>]: content must be one section: line <n> is a heading of level <l>`                                          |
+| 30  | `replace_body`: the block parsed alone has a heading                                                                                                                                                                                                                                                                                                                     | `operations[<i>]: replace_body content must contain no heading: line <n> is one`                                            |
+| 31  | `replace`, `insert`, `replace_body`: a line of the content block is, without leading and trailing spaces and tabs, `[… <k> lines hidden: <a>-<b>]`, `--- cut: continue with offset <c> ---`, or `--- end of section ---`, or ends with ` · lines <a>-<b> · revision <r>`, `<k>`, `<a>`, `<b>`, and `<c>` being decimal integers and `<r>` 8 lowercase hexadecimal digits | `operations[<i>]: content line <n> is a marker of read, not file text; read the section without depth and to its end first` |
 
 A field an op accepts is one whose "Ops" cell names the op; every such field is required.
 `<field>`, `<action>`, and `<op>` are the field name, the action value, and the op value; `<i>`
 is the operation's 0-based index (or `sections` index); `<name>` is `(document)` or `(preamble)`;
 `<n>` is the line number, in `content` as given counting from 1, of the first such heading's
-heading line, or for check 30 of the first such line; `<l>` is the heading's level. A value is
+heading line, or for check 31 of the first such line; `<l>` is the heading's level. A value is
 `(document)` or `(preamble)` when it equals that string after the stripping of [section addresses](#section-addresses). The checks of [documents](#documents), [action `outline`](#action-outline), [action `read`](#action-read), [action `edit`](#action-edit), and [action `links`](#action-links), which read the file, run after these: first
 those of [file access](#file-access), then the address resolution of [section addresses](#section-addresses), then those of the action's own
 section.
@@ -196,7 +197,8 @@ relative. Any file is read as Markdown, whatever its name. `<path>` in a result 
 the trimmed `path` as given. For `read`, a `path` that holds `#` splits at its first `#` into the
 file path and the fragment; the file path resolves as this section gives, and the fragment names
 a section of the file by its heading id, as `section: "#<fragment>"` would
-([section addresses](#section-addresses)). `<path>` in a result or error text of such a call is
+([section addresses](#section-addresses)); the file path is trimmed, and a file path that is empty
+after trimming is rejected by [validation](#validation) as an empty path. `<path>` in a result or error text of such a call is
 the file path. After the checks of [validation](#validation), the call MUST be rejected as a tool
 error, the first failure reported, in this order:
 
@@ -801,39 +803,40 @@ characters, cut to its first 60 characters followed by `…`.
 
 A `link`, `image`, `reference`, `image-reference`, or `unused-definition` item whose destination
 holds no scheme — a match of `[A-Za-z][A-Za-z0-9+.-]*:` at its start — has a target, and the call
-checks it; an `autolink` item and a destination with a scheme have none, and are never checked. A
-destination splits at its first `#` into the target path, which may be empty, and the target
-fragment. The target path, when not empty, resolves against the directory of the file, an
-absolute one as given; empty names the file itself. The target file is read as
+checks it; an `autolink` item, a destination with a scheme, and a destination that starts with
+`//` have none, and are never checked. A destination splits at its first `#` into the target
+path, which may be empty, and the target fragment. The target path is cut at its first `?`,
+percent-decoded, malformed escapes staying as written, and, when not empty, resolves against the
+directory of the file, an absolute one as given; empty names the file itself. A destination with
+no fragment has a target that need only exist: the call stats the target file, and a directory is
+a target like a regular file. A destination with a fragment names a heading id attribute
+([parsing](#parsing)) of the target document, compared exactly; its target file is read as
 [file access](#file-access) bounds it, its failure a verdict of the item, never an error of the
-call. A target fragment names a heading id attribute ([parsing](#parsing)) of the target
-document, compared exactly; a destination with no fragment names the target file alone.
+call. The call reads and parses a target file once, whatever number of its destinations it
+checks.
 
 An item whose target passes shows nothing; one that fails shows ` · <verdict>` after its item
 line, `<verdict>` being, in the order of the checks:
 
-| Case                                                                  | `<verdict>`                                   |
-| --------------------------------------------------------------------- | --------------------------------------------- |
-| The target file cannot be found                                       | `target "<path>" not found`                   |
-| The target file is not a regular file                                 | `target "<path>" is not a regular file`       |
-| The target file is over the size limit of [file access](#file-access) | `target "<path>" is over the file size limit` |
-| The target file is not UTF-8 text                                     | `target "<path>" is not UTF-8 text`           |
-| Any other failure of the read                                         | `cannot read target "<path>": <code>`         |
-| The fragment names no heading id of the target document               | `no heading "#<fragment>" in <where>`         |
+| Case                                                                                   | `<verdict>`                                   |
+| -------------------------------------------------------------------------------------- | --------------------------------------------- |
+| The target file cannot be found                                                        | `target "<path>" not found`                   |
+| With a fragment: the target file is not a regular file                                 | `target "<path>" is not a regular file`       |
+| With a fragment: the target file is over the size limit of [file access](#file-access) | `target "<path>" is over the file size limit` |
+| With a fragment: the target file is not UTF-8 text                                     | `target "<path>" is not UTF-8 text`           |
+| With a fragment: any other failure of the read                                         | `cannot read target "<path>": <code>`         |
+| The fragment names no heading id of the target document                                | `no heading "#<fragment>" in <where>`         |
 
-`<path>` is the target path as written; `<fragment>` the target fragment; `<code>` the error code
-the file system reports, else its message; `<where>` the target path as written, or `(document)`
-when the destination has no path part. A target's text is parsed as [parsing](#parsing) parses,
-in the call's work budget.
+`<path>` is the target path after the cut and the decoding; `<fragment>` the target fragment;
+`<code>` the error code the file system reports, else its message; `<where>` the target path, or
+`(document)` when the destination has no path part. A target's text is parsed as
+[parsing](#parsing) parses, in the call's work budget.
 
 > Note (non-normative): the cap below bounds the reads and parses a call spends on targets.
 
 The call checks the first 50 unique destinations, in the order of their first item; a destination
-beyond them is not checked, and when at least one is, the text gains the line
-`<n> targets were not checked: the call checks at most 50 unique targets` after the last item
-line and before the `More items follow` line, `<n>` being the number of such destinations. In
-`details`, a checked item carries `broken: "<verdict>"` when its target fails, and `broken` of
-the result counts the call's items that carry a verdict.
+beyond them is not checked. In `details`, a checked item carries `broken: "<verdict>"` when its
+target fails, and `broken` of the result counts the call's items that carry a verdict.
 
 ### 6.3 Result {#links-result}
 
@@ -844,22 +847,25 @@ least `<total>`, the number of items. The shown items are the `limit` items from
 
 The text is these lines, joined by one line feed, each present only under its condition:
 
-| Line                                                     | Condition                                                        |
-| -------------------------------------------------------- | ---------------------------------------------------------------- |
-| `<path> · <scope> · <total> items · revision <revision>` | always                                                           |
-| for each shown item, its item line                       | —                                                                |
-| `(no items)`                                             | `<total>` is 0                                                   |
-| `More items follow: repeat the call with offset: <next>` | `<next>`, `offset` plus the number shown, is less than `<total>` |
+| Line                                                                      | Condition                                                                  |
+| ------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `<path> · <scope> · <total> items · revision <revision>`                  | always                                                                     |
+| for each shown item, its item line                                        | —                                                                          |
+| `(no items)`                                                              | `<total>` is 0                                                             |
+| `<n> targets were not checked: the call checks at most 50 unique targets` | at least one destination is beyond the first 50 ([targets](#link-targets)) |
+| `More items follow: repeat the call with offset: <next>`                  | `<next>`, `offset` plus the number shown, is less than `<total>`           |
 
 `<scope>` is the full address of the addressed section, `(preamble)`, or `(document)`; the word
 `items` stays plural whatever the number. An item line is `<line> <kind>`, followed by
-` <destination>` when the item has one (`<>` when it is empty), ` [<label>]` when it has a label, and ` · <text>` when
-it has a text.
+` <destination>` when the item has one (`<>` when it is empty), ` [<label>]` when it has a label, ` · <text>` when
+it has a text, and ` · <verdict>` when its target failed ([targets](#link-targets)).
 
 `details` is
-`{ action: "links", path, revision, scope, total, offset, more, items: [{ line, kind, destination?, label?, text? }…] }`:
+`{ action: "links", path, revision, scope, total, offset, more, broken, items: [{ line, kind, destination?, label?, text?, broken? }…] }`:
 `path` the absolute resolved path, `scope` `<scope>`, `more` `true` exactly when the
-`More items follow` line is present, and `items` the shown items with their fields.
+`More items follow` line is present, `broken` the number of the call's items that carry a verdict,
+`broken` of an item its verdict, and `items` the shown items with their fields
+([targets](#link-targets)).
 
 ## 7. Rendering in the conversation {#rendering}
 
@@ -961,3 +967,9 @@ shipped file makes at runtime resolves under a clean install, either to a packag
   on the host that runs the tool.
 - A target file that changes between its read and the result is not detected; no revision is
   taken of a target.
+- A target fragment of [targets](#link-targets) names a heading id attribute only; an anchor a
+  generator derives from the heading text, such as the slug of `## Installation`, names no heading
+  and gets its verdict.
+- A target file of [targets](#link-targets) is read from the file system directly; a file reader a
+  consumer's runtime reads the call's own file with, it does not read targets with.
+- A file whose name holds `?` cannot be a target: the cut at `?` takes it for a query.

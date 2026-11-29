@@ -1,5 +1,5 @@
 /** Link inventory and target checking (specs/markdown-tool.md#action-links), run only in the worker. */
-import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
+import { closeSync, constants, fstatSync, openSync, readSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { fromMarkdown, type Extension } from "mdast-util-from-markdown";
 import { gfmTable } from "micromark-extension-gfm-table";
@@ -239,34 +239,78 @@ function idsOf(model: DocModel): Set<string> {
   return ids;
 }
 
-/** The verdict of one destination, or undefined when it passes (specs/markdown-tool.md#link-targets). */
-function targetVerdict(destination: string, directory: string, own: DocModel): string | undefined {
-  if (SCHEME.test(destination)) return undefined;
-  const hash = destination.indexOf("#");
-  const targetPath = hash < 0 ? destination : destination.slice(0, hash);
-  const fragment = hash < 0 ? undefined : destination.slice(hash + 1);
-  const where = targetPath === "" ? "(document)" : targetPath;
-  let ids: Set<string>;
-  if (targetPath === "") {
-    ids = idsOf(own);
-  } else {
+/** The target path of a destination: cut at its first `?`, then percent-decoded, malformed escapes as written (specs/markdown-tool.md#link-targets). */
+function targetPathOf(destination: string, hash: number): string {
+  const raw = hash < 0 ? destination : destination.slice(0, hash);
+  const cut = raw.includes("?") ? raw.slice(0, raw.indexOf("?")) : raw;
+  try {
+    return decodeURIComponent(cut);
+  } catch {
+    return cut;
+  }
+}
+
+/** The verdict of a target that need only exist, or undefined when it does (specs/markdown-tool.md#link-targets). */
+function existsVerdict(targetPath: string, directory: string): string | undefined {
+  try {
+    statSync(resolve(directory, targetPath));
+  } catch (error) {
+    const code = errorCode(error);
+    if (code === "ENOENT" || code === "ENOTDIR") return `target "${targetPath}" not found`;
+    return `cannot read target "${targetPath}": ${code ?? errorMessage(error)}`;
+  }
+  return undefined;
+}
+
+/** The heading ids of a target file, or the verdict of reading it (specs/markdown-tool.md#link-targets). */
+function idsFor(
+  targetPath: string,
+  directory: string,
+  cache: Map<string, { ids: Set<string> } | { verdict: string }>,
+): { ids: Set<string> } | { verdict: string } {
+  const absolute = resolve(directory, targetPath);
+  const cached = cache.get(absolute);
+  if (cached !== undefined) return cached;
+  const read = (): { ids: Set<string> } | { verdict: string } => {
     let outcome: TargetOutcome;
     try {
-      outcome = readBoundedSync(resolve(directory, targetPath));
+      outcome = readBoundedSync(absolute);
     } catch (error) {
       const code = errorCode(error);
-      if (code === "ENOENT" || code === "ENOTDIR") return `target "${targetPath}" not found`;
-      return `cannot read target "${targetPath}": ${code ?? errorMessage(error)}`;
+      if (code === "ENOENT" || code === "ENOTDIR")
+        return { verdict: `target "${targetPath}" not found` };
+      return { verdict: `cannot read target "${targetPath}": ${code ?? errorMessage(error)}` };
     }
-    if ("notRegular" in outcome) return `target "${targetPath}" is not a regular file`;
-    if ("overSize" in outcome) return `target "${targetPath}" is over the file size limit`;
+    if ("notRegular" in outcome) return { verdict: `target "${targetPath}" is not a regular file` };
+    if ("overSize" in outcome)
+      return { verdict: `target "${targetPath}" is over the file size limit` };
     const decoded = decodeMarkdown(outcome.bytes);
-    if (decoded === undefined) return `target "${targetPath}" is not UTF-8 text`;
-    ids = idsOf(analyzeDocument(splitLines(decoded.text)));
+    if (decoded === undefined) return { verdict: `target "${targetPath}" is not UTF-8 text` };
+    return { ids: idsOf(analyzeDocument(splitLines(decoded.text))) };
+  };
+  const result = read();
+  cache.set(absolute, result);
+  return result;
+}
+
+/** The verdict of one destination, or undefined when it passes (specs/markdown-tool.md#link-targets). */
+function targetVerdict(
+  destination: string,
+  directory: string,
+  own: DocModel,
+  cache: Map<string, { ids: Set<string> } | { verdict: string }>,
+): string | undefined {
+  if (SCHEME.test(destination) || destination.startsWith("//")) return undefined;
+  const hash = destination.indexOf("#");
+  const targetPath = targetPathOf(destination, hash);
+  const fragment = hash < 0 ? undefined : destination.slice(hash + 1);
+  const where = targetPath === "" ? "(document)" : targetPath;
+  if (fragment === undefined) {
+    return targetPath === "" ? undefined : existsVerdict(targetPath, directory);
   }
-  if (fragment !== undefined && !ids.has(fragment)) {
-    return `no heading "#${fragment}" in ${where}`;
-  }
+  const found = targetPath === "" ? { ids: idsOf(own) } : idsFor(targetPath, directory, cache);
+  if ("verdict" in found) return found.verdict;
+  if (!found.ids.has(fragment)) return `no heading "#${fragment}" in ${where}`;
   return undefined;
 }
 
@@ -278,17 +322,26 @@ export interface TargetChecks {
   unchecked: number;
 }
 
-/** Check a links call's unique destinations, in first-occurrence order, against their targets (specs/markdown-tool.md#link-targets). */
+/** Check a links call's items against their targets, in first-occurrence order (specs/markdown-tool.md#link-targets). */
 export function checkTargets(
-  destinations: readonly string[],
+  items: readonly LinkItem[],
   directory: string,
   own: DocModel,
 ): TargetChecks {
+  const destinations: string[] = [];
+  const seen = new Set<string>();
+  for (const item of items) {
+    if (item.kind === "autolink" || item.destination === undefined) continue;
+    if (seen.has(item.destination)) continue;
+    seen.add(item.destination);
+    destinations.push(item.destination);
+  }
+  const cache = new Map<string, { ids: Set<string> } | { verdict: string }>();
   const verdicts = new Map<string, string>();
   let checked = 0;
   for (const destination of destinations) {
     if (checked >= TARGET_LIMIT) break;
-    const verdict = targetVerdict(destination, directory, own);
+    const verdict = targetVerdict(destination, directory, own, cache);
     if (verdict !== undefined) verdicts.set(destination, verdict);
     checked += 1;
   }

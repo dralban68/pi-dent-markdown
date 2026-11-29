@@ -553,7 +553,7 @@ export function markdownRuntime(options: MarkdownRuntimeOptions = {}): MarkdownR
       const hash = fileDisplay.indexOf("#");
       if (hash >= 0) {
         const fragment = fileDisplay.slice(hash + 1);
-        fileDisplay = fileDisplay.slice(0, hash);
+        fileDisplay = fileDisplay.slice(0, hash).trim();
         jobParams = {
           ...(isPlainObject(invocation.params) ? invocation.params : {}),
           path: fileDisplay,
