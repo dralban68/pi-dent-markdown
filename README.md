@@ -17,7 +17,8 @@ an operation names a section, not a byte range.
 One call takes an `action` on one file:
 
 - `outline` lists the sections with their line ranges (`depth`, `preview`, `offset`, `limit`).
-- `read` returns one section's text, with subsections below `depth` shown as their heading only.
+- `read` returns the document's or one section's text, with subsections below `depth` shown as
+  their heading only.
 - `edit` applies 1 to 50 operations — `replace`, `replace_body`, `insert`, `delete`, `move`,
   `rename`, `set_level` — in order, all or none. A section is named by its heading text, with or
   without a trailing `{#id}`, its number (`"3.1"`), its id (`"#checks"`), or a line copied from an

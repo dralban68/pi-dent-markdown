@@ -179,7 +179,7 @@ export function contentBlockOf(content: string): ContentBlock {
   return { lines: raw.slice(start, end), offset: start };
 }
 
-/** A line of a content block is a marker a `read` result left, not file text (specs/markdown-tool.md#validation, check 26). */
+/** A line of a content block is a marker a `read` result left, not file text (specs/markdown-tool.md#validation, check 27). */
 const READ_MARKERS: readonly RegExp[] = [
   /^\[\u2026 [0-9]+ lines hidden: [0-9]+-[0-9]+\]$/,
   /^--- cut: continue with offset [0-9]+ ---$/,
@@ -187,7 +187,7 @@ const READ_MARKERS: readonly RegExp[] = [
   / · lines [0-9]+-[0-9]+ · revision [0-9a-f]{8}$/,
 ];
 
-/** The line of a content block that is a marker of a `read` result, or undefined (specs/markdown-tool.md#validation, check 26). */
+/** The line of a content block that is a marker of a `read` result, or undefined (specs/markdown-tool.md#validation, check 27). */
 function markerLine(block: ContentBlock): number | undefined {
   for (let index = 0; index < block.lines.length; index += 1) {
     const line = block.lines[index];

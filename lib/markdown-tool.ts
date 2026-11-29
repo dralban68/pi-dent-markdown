@@ -64,7 +64,7 @@ export const MARKDOWN_PROMPT_SNIPPET =
 /** The `description` of each parameter, verbatim from specs/markdown-tool.md#model-facing-texts. */
 export const MARKDOWN_PARAMETER_DESCRIPTIONS = {
   action:
-    "outline: list the sections with their line ranges. read: return one or more sections' text. edit: apply structural operations. links: list the links and their destinations.",
+    "outline: list the sections with their line ranges. read: return the document or one or more sections' text. edit: apply structural operations. links: list the links and their destinations.",
   path: "Path to the Markdown file (relative or absolute).",
   section:
     "outline and links: only this section and its subsections. read: the section to return; absent: the whole document. (preamble) names the text before the first heading, for read and links.",
