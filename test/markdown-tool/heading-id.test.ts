@@ -5,8 +5,9 @@ import { bytesOf, call, cleanupRoots, revisionOf, runtime, tempDir, write } from
 /**
  * specs/markdown-tool.md#parsing and specs/markdown-tool.md#section-addresses: a heading's
  * trailing `{#<id>}` attribute stays in its text and component, an address matches the heading
- * with or without it, and `#<id>` names the section by its id. specs/markdown-tool.md#edit-operations:
- * `rename` keeps the attribute.
+ * with or without it, and `#<id>` names the section by its id, its id attribute resolving before
+ * any slug matches. A heading without one is named by its slug, allocated over the document.
+ * specs/markdown-tool.md#edit-operations: `rename` keeps the attribute.
  */
 
 const SPEC = [
@@ -36,6 +37,20 @@ async function addressOf(
   try {
     const name = write(dir, "a.md", text);
     const outcome = await call(runtime(), dir, { action: "read", path: name, section });
+    return { address: outcome.details.address, error: outcome.isError ? outcome.text : undefined };
+  } finally {
+    cleanupRoots();
+  }
+}
+
+async function fragmentOf(
+  text: string,
+  path: string,
+): Promise<{ address: unknown; error: string | undefined }> {
+  const dir = tempDir();
+  try {
+    write(dir, "a.md", text);
+    const outcome = await call(runtime(), dir, { action: "read", path });
     return { address: outcome.details.address, error: outcome.isError ? outcome.text : undefined };
   } finally {
     cleanupRoots();
@@ -136,4 +151,87 @@ test("specs/markdown-tool.md#section-addresses: an id component is exempt from t
   const byId = await edit(text, [move, { op: "rename", section: "#a", heading: "Alpha" }]);
   assert.equal(byId.isError, false, byId.text);
   assert.equal(byId.file, ["# D", "", "## 1. B {#b}", "", "## 2. Alpha {#a}", ""].join("\n"));
+});
+
+test("specs/markdown-tool.md#section-addresses: an id attribute resolves before any slug matches", async () => {
+  const text = ["# Alias {#foo}", "", "text", "", "# Foo", "", "body", ""].join("\n");
+  assert.deepEqual(await addressOf(text, "#foo"), { address: "Alias {#foo}", error: undefined });
+  assert.deepEqual(await fragmentOf(text, "a.md#foo"), {
+    address: "Alias {#foo}",
+    error: undefined,
+  });
+  // The explicit id is issued, so the plain heading's slug takes the suffix.
+  assert.deepEqual(await fragmentOf(text, "a.md#alias"), {
+    address: "Alias {#foo}",
+    error: undefined,
+  });
+  assert.deepEqual(await fragmentOf(text, "a.md#foo-1"), { address: "Foo", error: undefined });
+});
+
+test("specs/markdown-tool.md#parsing: a heading without an id attribute is named by its slug", async () => {
+  const text = ["# Plain", "", "text", ""].join("\n");
+  assert.deepEqual(await addressOf(text, "#plain"), { address: "Plain", error: undefined });
+  assert.deepEqual(await fragmentOf(text, "a.md#plain"), { address: "Plain", error: undefined });
+});
+
+test("specs/markdown-tool.md#parsing: slugs are allocated in document order with -1, -2 suffixes", async () => {
+  const repeats = [
+    "## Repeat",
+    "",
+    "t",
+    "",
+    "## Repeat",
+    "",
+    "t",
+    "",
+    "## Repeat",
+    "",
+    "t",
+    "",
+  ].join("\n");
+  assert.deepEqual(await fragmentOf(repeats, "a.md#repeat"), {
+    address: "Repeat",
+    error: undefined,
+  });
+  assert.deepEqual(await fragmentOf(repeats, "a.md#repeat-1"), {
+    address: "Repeat [2]",
+    error: undefined,
+  });
+  assert.deepEqual(await fragmentOf(repeats, "a.md#repeat-2"), {
+    address: "Repeat [3]",
+    error: undefined,
+  });
+  assert.match(
+    (await fragmentOf(repeats, "a.md#repeat-3")).error ?? "",
+    /^no section "#repeat-3" in /,
+  );
+  // A string an earlier heading holds is skipped and re-suffixed.
+  const mixed = ["## Foo", "", "t", "", "## Foo-1", "", "t", "", "## Foo", "", "t", ""].join("\n");
+  assert.deepEqual(await fragmentOf(mixed, "a.md#foo"), { address: "Foo", error: undefined });
+  assert.deepEqual(await fragmentOf(mixed, "a.md#foo-1"), { address: "Foo-1", error: undefined });
+  assert.deepEqual(await fragmentOf(mixed, "a.md#foo-2"), { address: "Foo [2]", error: undefined });
+});
+
+test("specs/markdown-tool.md#parsing: a code span keeps its text in the slug", async () => {
+  const text = ["# `__init__` method", "", "t", ""].join("\n");
+  assert.deepEqual(await fragmentOf(text, "a.md#__init__-method"), {
+    address: "`__init__` method",
+    error: undefined,
+  });
+});
+
+test("specs/markdown-tool.md#section-addresses: a fragment may start with a digit or hold non-ASCII letters", async () => {
+  const text = ["# 2026 Plan", "", "x", "", "# Café", "", "y", ""].join("\n");
+  assert.deepEqual(await fragmentOf(text, "a.md#2026-plan"), {
+    address: "2026 Plan",
+    error: undefined,
+  });
+  assert.deepEqual(await addressOf(text, "#café"), { address: "Café", error: undefined });
+  assert.deepEqual(await fragmentOf(text, "a.md#café"), { address: "Café", error: undefined });
+});
+
+test("specs/markdown-tool.md#section-addresses: two headings with the same id attribute stay ambiguous", async () => {
+  const text = ["# A {#dup}", "", "t", "", "# B {#dup}", "", "t", ""].join("\n");
+  const outcome = await addressOf(text, "#dup");
+  assert.match(outcome.error ?? "", /^section "#dup" matches 2 sections in /);
 });

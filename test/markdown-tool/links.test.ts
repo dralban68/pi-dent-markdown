@@ -491,3 +491,36 @@ test("specs/markdown-tool.md#link-targets: destinations beyond the first 50 are 
   );
   assert.equal((capped.details as { broken: number }).broken, 50);
 });
+
+test("specs/markdown-tool.md#link-targets: a fragment may name a heading's slug", async () => {
+  const source = "# Some Heading Here\n\n[ok](#some-heading-here) [gone](#some-heading)";
+  const result = await run(source);
+  const details = result.details as { items: Array<Record<string, unknown>> };
+  assert.equal("broken" in (details.items[0] ?? {}), false);
+  assert.equal((details.items[1] ?? {}).broken, 'no heading "#some-heading" in (document)');
+});
+
+test("specs/markdown-tool.md#link-targets: slugs carry the suffixes read resolves", async () => {
+  const source =
+    "## Repeat\n\nt\n\n## Repeat\n\nt\n\n## Repeat\n\nt\n\n[one](#repeat-1) [two](#repeat-2) [three](#repeat-3)";
+  const result = await run(source);
+  const details = result.details as { items: Array<Record<string, unknown>> };
+  assert.equal("broken" in (details.items[0] ?? {}), false);
+  assert.equal("broken" in (details.items[1] ?? {}), false);
+  assert.equal((details.items[2] ?? {}).broken, 'no heading "#repeat-3" in (document)');
+});
+
+test("specs/markdown-tool.md#link-targets: a slug keeps code-span text, digits, and non-ASCII letters", async () => {
+  const source =
+    "# `__init__` method\n\n# 2026 Plan\n\nx\n\n# Café\n\ny\n\n[m](#__init__-method) [p](#2026-plan) [c](#café)";
+  const result = await run(source);
+  const details = result.details as { items: Array<Record<string, unknown>>; broken: number };
+  assert.equal(details.broken, 0);
+  for (const item of details.items) assert.equal("broken" in item, false);
+});
+
+test("specs/markdown-tool.md#parsing: a heading whose slug is empty registers none", async () => {
+  const result = await run("# !!!\n\nt\n\n[x](#)");
+  const details = result.details as { items: Array<Record<string, unknown>> };
+  assert.equal((details.items[0] ?? {}).broken, 'no heading "#" in (document)');
+});
