@@ -7,10 +7,10 @@ overrides:
   # held at 2.0.3, the release paired with micromark 4.0.2; see docs/markdown.md.
   micromark-core-commonmark: 2.0.3
 minimumReleaseAgeExclude:
-  - "@earendil-works/pi-agent-core@1.5.2"
-  - "@earendil-works/pi-ai@1.5.2"
-  - "@earendil-works/pi-codemode@1.5.2"
-  - "@earendil-works/pi-mcp@1.5.2"
-  - "@earendil-works/pi-schema@1.5.2"
-  - "@earendil-works/pi-telemetry@1.5.2"
-  - "@earendil-works/pi-tui@1.5.2"
+  - "@earendil-works/pi-agent-core@1.7.0"
+  - "@earendil-works/pi-ai@1.7.0"
+  - "@earendil-works/pi-codemode@1.7.0"
+  - "@earendil-works/pi-mcp@1.7.0"
+  - "@earendil-works/pi-schema@1.7.0"
+  - "@earendil-works/pi-telemetry@1.7.0"
+  - "@earendil-works/pi-tui@1.7.0"
