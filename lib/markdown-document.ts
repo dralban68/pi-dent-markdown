@@ -291,6 +291,28 @@ export function parseHeadings(lines: readonly string[]): HeadingInfo[] {
   return headings;
 }
 
+/**
+ * The code blocks of a text parsed as a document is (specs/markdown-tool.md#parsing): fenced and
+ * indented code blocks, each as the line span it covers, ends included.
+ */
+export function codeRegions(lines: readonly string[]): LineRange[] {
+  if (lines.length === 0) return [];
+  const started = performance.now();
+  const tree = fromMarkdown(lines.join("\n"), {
+    extensions: [gfmTable()],
+    mdastExtensions: [gfmTableFromMarkdown()],
+  });
+  chargeParse(performance.now() - started);
+  const regions: LineRange[] = [];
+  for (const node of tree.children) {
+    if (node.type !== "code") continue;
+    const position = node.position;
+    if (position === undefined) continue;
+    regions.push({ start: position.start.line, end: position.end.line });
+  }
+  return regions;
+}
+
 /** The frontmatter this tool detects: line 1 through the first later `---` line (specs/markdown-tool.md#parsing). */
 export function detectFrontmatter(lines: readonly TextLine[]): LineRange | undefined {
   const first = lines[0];

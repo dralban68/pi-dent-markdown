@@ -15,6 +15,7 @@
 import {
   analyzeDocument,
   ancestorsOf,
+  codeRegions,
   idAttributeOf,
   isBlank,
   isIdComponent,
@@ -224,6 +225,39 @@ function spanSource(lines: readonly EditLine[], start: number, end: number): Sou
     source.push({ text: found.text, ending: found.ending, id: found.id });
   }
   return source;
+}
+
+/**
+ * The separated lines of a placed block (specs/markdown-tool.md#edit-line-rules): the block's
+ * lines with every run of two or more blank lines outside a fenced or indented code block of the
+ * block parsed alone replaced by the run's first line, and one empty line inserted between every
+ * heading of that parse and the non-blank line directly before its first or after its last line.
+ * No other character of a line changes.
+ */
+function separatedBlock(source: readonly SourceLine[]): SourceLine[] {
+  const texts = source.map((line) => line.text);
+  const headings = parseHeadings(texts);
+  const inCode = new Set<number>();
+  for (const region of codeRegions(texts)) {
+    for (let number = region.start; number <= region.end; number += 1) inCode.add(number);
+  }
+  const starts = new Set<number>(headings.map((heading) => heading.start));
+  const ends = new Set<number>(headings.map((heading) => heading.end));
+  const out: SourceLine[] = [];
+  for (let index = 0; index < source.length; index += 1) {
+    const line = source[index];
+    if (line === undefined) continue;
+    const number = index + 1;
+    const blank = isBlank(line.text);
+    const last = out[out.length - 1];
+    const lastBlank = last !== undefined && isBlank(last.text);
+    if (blank && !inCode.has(number) && lastBlank) continue;
+    if (!blank && out.length > 0 && !lastBlank && (starts.has(number) || ends.has(number - 1))) {
+      out.push({ text: "", ending: undefined, id: undefined });
+    }
+    out.push(line);
+  }
+  return out;
 }
 
 /**
@@ -1084,7 +1118,7 @@ function structurally(
       op.op === "replace" && section !== undefined
         ? { at: section.start - 1, level: section.level }
         : destinationOf(before, work.lines, op.position ?? "after", atIndex, document);
-    const source = blockSource(op.block.lines);
+    const source = separatedBlock(blockSource(op.block.lines));
     const greatest = greatestFittedLevel(source, destination.level);
     if (greatest !== undefined && greatest > 6) {
       return {
@@ -1126,7 +1160,7 @@ function structurally(
   if (op.op === "move") {
     if (section === undefined) return noEffect();
     const headingId = idAt(work.lines, section.headingStart);
-    const source = spanSource(work.lines, section.start, section.end);
+    const source = separatedBlock(spanSource(work.lines, section.start, section.end));
     const atIdentity = atIndex === undefined ? undefined : beforeIdentities.get(atIndex);
     const beforeParentIdentity =
       section.parent === undefined ? undefined : beforeIdentities.get(section.parent);
@@ -1195,7 +1229,7 @@ function structurally(
   if (op.op === "set_level") {
     if (section === undefined) return noEffect();
     const level = op.level ?? section.level;
-    const source = spanSource(work.lines, section.start, section.end);
+    const source = separatedBlock(spanSource(work.lines, section.start, section.end));
     const greatest = greatestFittedLevel(source, level);
     if (greatest !== undefined && greatest > 6) {
       return {
@@ -1217,7 +1251,7 @@ function structurally(
       if (range !== undefined) work.lines = removeRange(work, work.lines, range.start, range.end);
       return noEffect();
     }
-    const fitted = fitLines(blockSource(op.block.lines));
+    const fitted = fitLines(separatedBlock(blockSource(op.block.lines)));
     if (range === undefined) {
       const first = before.sections[0];
       const at = first === undefined ? work.lines.length : first.headingStart - 1;
@@ -1236,7 +1270,7 @@ function structurally(
     }
     return noEffect();
   }
-  const fitted = fitLines(blockSource(op.block.lines));
+  const fitted = fitLines(separatedBlock(blockSource(op.block.lines)));
   if (section.bodyStart !== undefined && section.bodyEnd !== undefined) {
     work.lines = replaceRange(work, work.lines, section.bodyStart, section.bodyEnd, fitted).lines;
     return noEffect();
@@ -1610,6 +1644,15 @@ export function applyOperations(input: EditInput): EditResult {
     }
     model = after;
   }
+  // The end of the result (specs/markdown-tool.md#edit-applying): blank lines at the end are
+  // removed, and a non-empty result ends with the file's line ending.
+  while (work.lines.length > 0) {
+    const line = work.lines[work.lines.length - 1];
+    if (line === undefined || !isBlank(line.text)) break;
+    work.lines.pop();
+  }
+  const lastLine = work.lines[work.lines.length - 1];
+  if (lastLine !== undefined) lastLine.ending = work.defaultEnding;
   const finalModel = analyzeDocument(work.lines);
   let text = "";
   for (const line of work.lines) text += line.text + line.ending;

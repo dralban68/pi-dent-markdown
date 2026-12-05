@@ -397,6 +397,93 @@ test("specs/markdown-tool.md#edit-line-rules: fitting a setext heading to a new 
   assert.equal(inserted.file, "## Doc\n\ntext\n\n### Sub\n\nmore\n");
 });
 
+test("specs/markdown-tool.md#edit-line-rules: a placed block is separated: blank lines around headings, runs collapsed, code untouched", async () => {
+  const inserted = await edit("# Doc\n\ntext\n", [
+    {
+      op: "insert",
+      position: "last",
+      at: "(document)",
+      content: [
+        "## Added {#added}",
+        "prose right under the heading",
+        "",
+        "",
+        "* stays a star",
+        "",
+        "```",
+        "# not a heading",
+        "",
+        "",
+        "still code",
+        "```",
+      ].join("\n"),
+    },
+  ]);
+  assert.equal(inserted.isError, false);
+  assert.equal(
+    inserted.file,
+    [
+      "# Doc",
+      "",
+      "text",
+      "",
+      "## Added {#added}",
+      "",
+      "prose right under the heading",
+      "",
+      "* stays a star",
+      "",
+      "```",
+      "# not a heading",
+      "",
+      "",
+      "still code",
+      "```",
+      "",
+    ].join("\n"),
+  );
+});
+
+test("specs/markdown-tool.md#edit-line-rules: an empty line is inserted before an inner heading that prose directly precedes", async () => {
+  const inserted = await edit("# Doc\n", [
+    {
+      op: "insert",
+      position: "last",
+      at: "(document)",
+      content: ["## Top", "body line", "### Inner", "inner body"].join("\n"),
+    },
+  ]);
+  assert.equal(inserted.isError, false);
+  assert.equal(inserted.file, "# Doc\n\n## Top\n\nbody line\n\n### Inner\n\ninner body\n");
+});
+
+test("specs/markdown-tool.md#edit-line-rules: replace_body and move separate the block they place", async () => {
+  const replaced = await edit(DOCUMENT, [
+    { op: "replace_body", section: "One", content: "alpha\n\n\nbeta" },
+  ]);
+  assert.equal(replaced.isError, false);
+  assert.equal(replaced.file.includes("## One\n\nalpha\n\nbeta\n"), true);
+  const doubled = [
+    "# A",
+    "",
+    "## S",
+    "",
+    "body",
+    "",
+    "",
+    "more",
+    "",
+    "",
+    "## T",
+    "",
+    "tail",
+    "",
+  ].join("\n");
+  const moved = await edit(doubled, [{ op: "move", section: "S", position: "after", at: "T" }]);
+  assert.equal(moved.isError, false);
+  assert.equal(moved.file, "# A\n\n## T\n\ntail\n\n## S\n\nbody\n\nmore\n");
+});
+
 test("specs/markdown-tool.md#edit-operations: set_level is refused when another section would change parent", async () => {
   const text = ["# Doc", "", "## One", "", "### One A", "", "## Two", ""].join("\n");
   const outcome = await edit(text, [{ op: "set_level", section: "One A", level: 1 }]);
@@ -581,17 +668,21 @@ test("specs/markdown-tool.md#edit-applying: content lines take the file's first 
   );
   const moved = await edit(text, [{ op: "move", section: "One", position: "after", at: "Two" }]);
   assert.equal(moved.isError, false);
-  assert.equal(moved.file.endsWith("## Two\r\n\nbody two\r\n\r\n## One\n\nbody one\n"), true);
+  // The moved lines keep their own endings; the result's last line takes the file's
+  // (specs/markdown-tool.md#edit-applying).
+  assert.equal(moved.file.endsWith("## Two\r\n\nbody two\r\n\r\n## One\n\nbody one\r\n"), true);
 });
 
-test("specs/markdown-tool.md#edit-applying: the last line's ending follows the file, and a former last line gains one", async () => {
+test("specs/markdown-tool.md#edit-applying: the result ends with the file's line ending after its last non-blank line", async () => {
   const text = "# A\n\ntext";
   const appended = await edit(text, [
     { op: "insert", position: "last", at: "(document)", content: "## B\n\nb" },
   ]);
-  assert.equal(appended.file, "# A\n\ntext\n\n## B\n\nb");
+  assert.equal(appended.file, "# A\n\ntext\n\n## B\n\nb\n");
   const removed = await edit(text, [{ op: "replace_body", section: "A", content: "" }]);
-  assert.equal(removed.file, "# A");
+  assert.equal(removed.file, "# A\n");
+  const stripped = await edit("# A\n\n\n", [{ op: "rename", section: "A", heading: "B" }]);
+  assert.equal(stripped.file, "# B\n");
 });
 
 test("specs/markdown-tool.md#edit-applying: an edit keeps a leading U+FEFF", async () => {
