@@ -543,8 +543,10 @@ keeps that line's line ending; a line that replaces several lines keeps the line
 last of them. A line of `content` the call places, every empty line [line rules](#edit-line-rules) inserts, and a
 former last line without a line ending that is no longer last take the file's line ending: that
 of the file's first line, or a line feed when the file is empty or its first line has no line
-ending. The result's last line ends with a line ending when the file's last line did or the file
-was empty, and with none otherwise; this rule overrides the others of this paragraph.
+ending. Blank lines at the end of the result are removed, so its last line is the last of its
+lines that is not blank and a result of only blank lines is empty, and a non-empty result ends
+with the file's line ending after its last line; this rule overrides the others of this
+paragraph.
 
 No operation changes heading text other than `rename` and renumbering ([renumbering](#renumbering)).
 
@@ -557,6 +559,14 @@ No operation changes heading text other than `rename` and renumbering ([renumber
   block exists and is not blank, one empty line is inserted after it. Replacing lines by a block
   removes only those lines, without the removing rule below, and places the block where they
   were.
+- Separating a placed block: the block's lines are given the separations of the block parsed
+  alone before the placing rule inserts them, except where the lines belong to the same fenced
+  or indented code block of that parse. Every run of two or more blank lines among them is
+  replaced by one empty line, and one empty line is inserted between every heading of that parse
+  and the non-blank line directly before its first line, and between that heading and the
+  non-blank line directly after its last line, where such a line exists. The block's other
+  characters are left as written, and an empty line the separating rule inserts belongs to the
+  call, not to the block's lines.
 - Removing a range of lines removes them and every blank line directly after them; when no line
   remains after those, it also removes every blank line directly before them. When the lines
   that end up on either side of the removed lines both exist and are not blank, one empty line is
@@ -992,3 +1002,7 @@ shipped file makes at runtime resolves under a clean install, either to a packag
 - A target file of [targets](#link-targets) is read from the file system directly; a file reader a
   consumer's runtime reads the call's own file with, it does not read targets with.
 - A file whose name holds `?` cannot be a target: the cut at `?` takes it for a query.
+- A written file's other formatting is left as the call gives it: list markers, table cell
+  alignment, emphasis markers, and the trailing spaces and tabs of content lines are not
+  changed, so a written file need not satisfy a Markdown formatter's or linter's rules beyond
+  the separations of [line rules](#edit-line-rules) and the line ending the applying rule ends it with.
