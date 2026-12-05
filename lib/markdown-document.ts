@@ -239,12 +239,15 @@ function trimmed(text: string): string {
  */
 export function parseHeadings(lines: readonly string[]): HeadingInfo[] {
   if (lines.length === 0) return [];
-  const started = performance.now();
-  const tree = fromMarkdown(lines.join("\n"), {
-    extensions: [gfmTable()],
-    mdastExtensions: [gfmTableFromMarkdown()],
-  });
-  chargeParse(performance.now() - started);
+  const tree = parseDocument(lines);
+  return headingsOf(tree, lines);
+}
+
+/** The headings of a parsed document, with the extraction rules of `parseHeadings`. */
+function headingsOf(
+  tree: ReturnType<typeof fromMarkdown>,
+  lines: readonly string[],
+): HeadingInfo[] {
   const headings: HeadingInfo[] = [];
   for (const node of tree.children) {
     if (node.type !== "heading") continue;
@@ -291,26 +294,49 @@ export function parseHeadings(lines: readonly string[]): HeadingInfo[] {
   return headings;
 }
 
-/**
- * The code blocks of a text parsed as a document is (specs/markdown-tool.md#parsing): fenced and
- * indented code blocks, each as the line span it covers, ends included.
- */
-export function codeRegions(lines: readonly string[]): LineRange[] {
-  if (lines.length === 0) return [];
+/** Parse a document's text the way `parsing` gives: CommonMark 0.31.2 with the tables extension of [GFM]. */
+function parseDocument(lines: readonly string[]): ReturnType<typeof fromMarkdown> {
   const started = performance.now();
   const tree = fromMarkdown(lines.join("\n"), {
     extensions: [gfmTable()],
     mdastExtensions: [gfmTableFromMarkdown()],
   });
   chargeParse(performance.now() - started);
-  const regions: LineRange[] = [];
-  for (const node of tree.children) {
-    if (node.type !== "code") continue;
-    const position = node.position;
-    if (position === undefined) continue;
-    regions.push({ start: position.start.line, end: position.end.line });
+  return tree;
+}
+
+/** The headings and the verbatim regions of a text parsed as a document is (specs/markdown-tool.md#parsing). */
+export interface ParseRegions {
+  /** The headings, as `parseHeadings` gives them. */
+  headings: HeadingInfo[];
+  /** Fenced and indented code blocks, and HTML blocks, at any depth, each as the line span it covers, ends included. */
+  literals: LineRange[];
+}
+
+/**
+ * The regions a text parsed as a document is (specs/markdown-tool.md#parsing) holds, in one
+ * parse: its headings, and its fenced and indented code blocks and HTML blocks at any depth,
+ * each as the line span it covers, ends included.
+ */
+export function parseRegions(lines: readonly string[]): ParseRegions {
+  if (lines.length === 0) return { headings: [], literals: [] };
+  const tree = parseDocument(lines);
+  const literals: LineRange[] = [];
+  const pending: ReturnType<typeof fromMarkdown>["children"] = [...tree.children];
+  while (pending.length > 0) {
+    const node = pending.pop();
+    if (node === undefined) continue;
+    if (node.type === "code" || node.type === "html") {
+      const position = node.position;
+      if (position !== undefined) {
+        literals.push({ start: position.start.line, end: position.end.line });
+      }
+    }
+    if ("children" in node) {
+      for (const child of node.children) pending.push(child);
+    }
   }
-  return regions;
+  return { headings: headingsOf(tree, lines), literals };
 }
 
 /** The frontmatter this tool detects: line 1 through the first later `---` line (specs/markdown-tool.md#parsing). */
