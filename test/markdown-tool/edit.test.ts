@@ -484,6 +484,139 @@ test("specs/markdown-tool.md#edit-line-rules: replace_body and move separate the
   assert.equal(moved.file, "# A\n\n## T\n\ntail\n\n## S\n\nbody\n\nmore\n");
 });
 
+test("specs/markdown-tool.md#edit-line-rules: blank lines inside a list item's code and an HTML block survive separating", async () => {
+  const text = [
+    "# A",
+    "",
+    "## S",
+    "",
+    "1. step",
+    "",
+    "   ```sh",
+    "   echo a",
+    "",
+    "",
+    "   echo b",
+    "   ```",
+    "",
+    "## T",
+    "",
+    "t",
+    "",
+  ].join("\n");
+  const moved = await edit(text, [{ op: "move", section: "S", position: "after", at: "T" }]);
+  assert.equal(moved.isError, false);
+  assert.equal(
+    moved.file,
+    [
+      "# A",
+      "",
+      "## T",
+      "",
+      "t",
+      "",
+      "## S",
+      "",
+      "1. step",
+      "",
+      "   ```sh",
+      "   echo a",
+      "",
+      "",
+      "   echo b",
+      "   ```",
+      "",
+    ].join("\n"),
+  );
+  const inserted = await edit("# A\n", [
+    {
+      op: "insert",
+      position: "last",
+      at: "(document)",
+      content: [
+        "## B",
+        "",
+        "<script>",
+        "let a = `x",
+        "",
+        "",
+        "y`;",
+        "</script>",
+        "",
+        "- item",
+        "",
+        "      code a",
+        "",
+        "",
+        "      code b",
+      ].join("\n"),
+    },
+  ]);
+  assert.equal(inserted.isError, false);
+  assert.equal(
+    inserted.file,
+    [
+      "# A",
+      "",
+      "## B",
+      "",
+      "<script>",
+      "let a = `x",
+      "",
+      "",
+      "y`;",
+      "</script>",
+      "",
+      "- item",
+      "",
+      "      code a",
+      "",
+      "",
+      "      code b",
+      "",
+    ].join("\n"),
+  );
+});
+
+test("specs/markdown-tool.md#edit-line-rules: set_level and replace separate the block they place", async () => {
+  const doubled = ["# A", "", "## S", "", "body", "", "", "more", ""].join("\n");
+  const leveled = await edit(doubled, [{ op: "set_level", section: "S", level: 3 }]);
+  assert.equal(leveled.isError, false);
+  assert.equal(leveled.file, "# A\n\n### S\n\nbody\n\nmore\n");
+  const replaced = await edit(DOCUMENT, [
+    { op: "replace", section: "One A", content: "### New A {#new-a}\ntext new" },
+  ]);
+  assert.equal(replaced.isError, false);
+  assert.equal(replaced.file.includes("### New A {#new-a}\n\ntext new"), true);
+});
+
+test("specs/markdown-tool.md#edit-line-rules: a collapsed run becomes one empty line, and a blank follows a setext heading's underline", async () => {
+  const spaced = await edit(DOCUMENT, [
+    { op: "replace_body", section: "One", content: "alpha\n  \n\nbeta" },
+  ]);
+  assert.equal(spaced.isError, false);
+  assert.equal(spaced.file.includes("## One\n\nalpha\n\nbeta\n"), true);
+  assert.equal(spaced.file.includes("alpha\n  "), false);
+  const setext = await edit("# Doc\n", [
+    { op: "insert", position: "last", at: "(document)", content: "Title\n===\nprose" },
+  ]);
+  assert.equal(setext.isError, false);
+  assert.equal(setext.file, "# Doc\n\nTitle\n===\n\nprose\n");
+});
+
+test("specs/markdown-tool.md#edit-line-rules: replace_body of (preamble) separates its block, and a result of only blank lines is an empty file", async () => {
+  const preamble = await edit("# H\n\ntext\n", [
+    { op: "replace_body", section: "(preamble)", content: "one\n\n\ntwo" },
+  ]);
+  assert.equal(preamble.isError, false);
+  assert.equal(preamble.file, "one\n\ntwo\n\n# H\n\ntext\n");
+  const emptied = await edit("\n\n\n", [
+    { op: "replace_body", section: "(preamble)", content: "" },
+  ]);
+  assert.equal(emptied.isError, false);
+  assert.equal(emptied.file, "");
+});
+
 test("specs/markdown-tool.md#edit-operations: set_level is refused when another section would change parent", async () => {
   const text = ["# Doc", "", "## One", "", "### One A", "", "## Two", ""].join("\n");
   const outcome = await edit(text, [{ op: "set_level", section: "One A", level: 1 }]);

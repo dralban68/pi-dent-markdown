@@ -15,7 +15,6 @@
 import {
   analyzeDocument,
   ancestorsOf,
-  codeRegions,
   idAttributeOf,
   isBlank,
   isIdComponent,
@@ -25,6 +24,7 @@ import {
   parseAddress,
   parseHeadings,
   parseNumberPrefix,
+  parseRegions,
   resolveAddress,
   sameComponents,
   stripAddress,
@@ -159,8 +159,6 @@ interface Work {
   lines: EditLine[];
   nextId: number;
   defaultEnding: string;
-  lastHadEnding: boolean;
-  wasEmpty: boolean;
   /** The line identities that bear a mark (specs/markdown-tool.md#edit-result). */
   marks: Set<number>;
   /** The heading each heading line should hold after the operations so far (specs/markdown-tool.md#edit-operations). */
@@ -229,20 +227,20 @@ function spanSource(lines: readonly EditLine[], start: number, end: number): Sou
 
 /**
  * The separated lines of a placed block (specs/markdown-tool.md#edit-line-rules): the block's
- * lines with every run of two or more blank lines outside a fenced or indented code block of the
- * block parsed alone replaced by the run's first line, and one empty line inserted between every
- * heading of that parse and the non-blank line directly before its first or after its last line.
- * No other character of a line changes.
+ * lines with every run of two or more blank lines outside a fenced code block, indented code
+ * block, or HTML block of the block parsed alone replaced by one empty line, and one empty line
+ * inserted between every heading of that parse and the non-blank line directly before its first
+ * or after its last line. No other character of a line changes.
  */
 function separatedBlock(source: readonly SourceLine[]): SourceLine[] {
   const texts = source.map((line) => line.text);
-  const headings = parseHeadings(texts);
-  const inCode = new Set<number>();
-  for (const region of codeRegions(texts)) {
-    for (let number = region.start; number <= region.end; number += 1) inCode.add(number);
+  const regions = parseRegions(texts);
+  const inLiteral = new Set<number>();
+  for (const region of regions.literals) {
+    for (let number = region.start; number <= region.end; number += 1) inLiteral.add(number);
   }
-  const starts = new Set<number>(headings.map((heading) => heading.start));
-  const ends = new Set<number>(headings.map((heading) => heading.end));
+  const starts = new Set<number>(regions.headings.map((heading) => heading.start));
+  const ends = new Set<number>(regions.headings.map((heading) => heading.end));
   const out: SourceLine[] = [];
   for (let index = 0; index < source.length; index += 1) {
     const line = source[index];
@@ -251,7 +249,11 @@ function separatedBlock(source: readonly SourceLine[]): SourceLine[] {
     const blank = isBlank(line.text);
     const last = out[out.length - 1];
     const lastBlank = last !== undefined && isBlank(last.text);
-    if (blank && !inCode.has(number) && lastBlank) continue;
+    if (blank && !inLiteral.has(number) && lastBlank) {
+      // The run is replaced by one empty line: the kept line's characters go (specs/markdown-tool.md#edit-line-rules).
+      if (last !== undefined) last.text = "";
+      continue;
+    }
     if (!blank && out.length > 0 && !lastBlank && (starts.has(number) || ends.has(number - 1))) {
       out.push({ text: "", ending: undefined, id: undefined });
     }
@@ -321,13 +323,10 @@ function fitLines(source: readonly SourceLine[], destination?: number): OutLine[
   return out;
 }
 
-/** The greatest level fitting gives a block, or undefined when it has no heading (specs/markdown-tool.md#edit-operations). */
-function greatestFittedLevel(
-  source: readonly SourceLine[],
-  destination?: number,
-): number | undefined {
+/** The greatest heading level fitted lines hold, or undefined when they hold none (specs/markdown-tool.md#edit-operations). */
+function greatestOf(fitted: readonly OutLine[]): number | undefined {
   let greatest: number | undefined;
-  for (const line of fitLines(source, destination)) {
+  for (const line of fitted) {
     const heading = line.heading;
     if (heading === undefined) continue;
     if (greatest === undefined || heading.level > greatest) greatest = heading.level;
@@ -440,24 +439,14 @@ function replaceRange(
 // ---------------------------------------------------------------------------
 
 /**
- * The line-ending rule of specs/markdown-tool.md#edit-applying: a line that is no longer last takes the
- * file's line ending when it has none, and the result's last line ends with a
- * line ending exactly when the file's last line did or the file was empty.
+ * The line-ending rule of specs/markdown-tool.md#edit-applying for the text the operations share: a line
+ * that is no longer last takes the file's line ending when it has none. The result's last line
+ * is left to the end-of-result rule, which `applyOperations` applies after the last operation.
  */
 function normalizeEndings(work: Work): void {
-  const count = work.lines.length;
-  for (let index = 0; index < count; index += 1) {
+  for (let index = 0; index < work.lines.length - 1; index += 1) {
     const line = work.lines[index];
-    if (line === undefined) continue;
-    if (index < count - 1) {
-      if (line.ending === "") line.ending = work.defaultEnding;
-      continue;
-    }
-    if (work.wasEmpty || work.lastHadEnding) {
-      if (line.ending === "") line.ending = work.defaultEnding;
-      continue;
-    }
-    line.ending = "";
+    if (line !== undefined && line.ending === "") line.ending = work.defaultEnding;
   }
 }
 
@@ -1119,13 +1108,13 @@ function structurally(
         ? { at: section.start - 1, level: section.level }
         : destinationOf(before, work.lines, op.position ?? "after", atIndex, document);
     const source = separatedBlock(blockSource(op.block.lines));
-    const greatest = greatestFittedLevel(source, destination.level);
+    const fitted = fitLines(source, destination.level);
+    const greatest = greatestOf(fitted);
     if (greatest !== undefined && greatest > 6) {
       return {
         error: `${prefix}the section would need heading level ${greatest}; levels stop at 6`,
       };
     }
-    const fitted = fitLines(source, destination.level);
     const placement =
       op.op === "replace" && section !== undefined
         ? replaceRange(work, work.lines, section.start, section.end, fitted)
@@ -1173,13 +1162,13 @@ function structurally(
       break;
     }
     const destination = destinationOf(mid, work.lines, op.position ?? "after", midIndex, document);
-    const greatest = greatestFittedLevel(source, destination.level);
+    const fitted = fitLines(source, destination.level);
+    const greatest = greatestOf(fitted);
     if (greatest !== undefined && greatest > 6) {
       return {
         error: `${prefix}the section would need heading level ${greatest}; levels stop at 6`,
       };
     }
-    const fitted = fitLines(source, destination.level);
     const placement = placeBlock(work, work.lines, destination.at, fitted);
     work.lines = placement.lines;
     for (const line of placement.placed) {
@@ -1230,13 +1219,13 @@ function structurally(
     if (section === undefined) return noEffect();
     const level = op.level ?? section.level;
     const source = separatedBlock(spanSource(work.lines, section.start, section.end));
-    const greatest = greatestFittedLevel(source, level);
+    const fitted = fitLines(source, level);
+    const greatest = greatestOf(fitted);
     if (greatest !== undefined && greatest > 6) {
       return {
         error: `${prefix}the section would need heading level ${greatest}; levels stop at 6`,
       };
     }
-    const fitted = fitLines(source, level);
     const placement = replaceRange(work, work.lines, section.start, section.end, fitted);
     work.lines = placement.lines;
     const heading = placement.placed[0];
@@ -1469,7 +1458,6 @@ function expectedSequence(work: Work): ExpectedHeading[] {
 export function applyOperations(input: EditInput): EditResult {
   const original = analyzeDocument(input.lines);
   const first = input.lines[0];
-  const last = input.lines[input.lines.length - 1];
   const work: Work = {
     lines: input.lines.map((line, index) => ({
       id: index + 1,
@@ -1478,8 +1466,6 @@ export function applyOperations(input: EditInput): EditResult {
     })),
     nextId: input.lines.length + 1,
     defaultEnding: first === undefined || first.ending === "" ? "\n" : first.ending,
-    lastHadEnding: last === undefined ? false : last.ending !== "",
-    wasEmpty: input.lines.length === 0,
     marks: new Set(),
     expected: new Map(),
     renumberedText: new Map(),
