@@ -561,12 +561,12 @@ No operation changes heading text other than `rename` and renumbering ([renumber
   were.
 - Separating a placed block: the block's lines are given the separations of the block parsed
   alone before the placing rule inserts them, except where the lines belong to the same fenced
-  or indented code block of that parse. Every run of two or more blank lines among them is
-  replaced by one empty line, and one empty line is inserted between every heading of that parse
-  and the non-blank line directly before its first line, and between that heading and the
-  non-blank line directly after its last line, where such a line exists. The block's other
-  characters are left as written, and an empty line the separating rule inserts belongs to the
-  call, not to the block's lines.
+  code block, indented code block, or HTML block of that parse. Every run of two or more blank
+  lines among them is replaced by one empty line, and one empty line is inserted between every
+  heading of that parse and the non-blank line directly before its first line, and between that
+  heading and the non-blank line directly after its last line, where such a line exists. The
+  block's other characters are left as written, and an empty line the separating rule inserts
+  belongs to the call, not to the block's lines.
 - Removing a range of lines removes them and every blank line directly after them; when no line
   remains after those, it also removes every blank line directly before them. When the lines
   that end up on either side of the removed lines both exist and are not blank, one empty line is
@@ -1006,3 +1006,6 @@ shipped file makes at runtime resolves under a clean install, either to a packag
   alignment, emphasis markers, and the trailing spaces and tabs of content lines are not
   changed, so a written file need not satisfy a Markdown formatter's or linter's rules beyond
   the separations of [line rules](#edit-line-rules) and the line ending the applying rule ends it with.
+- Blank lines at the end of the result are removed even when the last lines of the result
+  belong to an unclosed code block, whose content they are; the applying rule has no exception
+  for them.
