@@ -38,6 +38,7 @@
     "check": "pnpm typecheck && pnpm lint && pnpm fmt:check && pnpm test"
   },
   "dependencies": {
+    "jiti": "2.7.0",
     "mdast-util-from-markdown": "^2.1.0",
     "mdast-util-gfm-autolink-literal": "^2.1.0",
     "mdast-util-gfm-table": "^2.0.1",

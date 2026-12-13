@@ -3,7 +3,8 @@
  * (specs/markdown-tool.md#registration), the file access (specs/markdown-tool.md#file-access), and the call's ends (specs/markdown-tool.md#action-outline
  * to 6 and 7). The checks, the results, and the structural edits are the pure
  * modules `lib/markdown-run.ts` and `lib/markdown-edit.ts`; the parses run on a
- * worker thread (`lib/markdown-worker.ts`, specs/markdown-tool.md#parsing), created per call.
+ * worker thread (`lib/markdown-worker.ts` through the plain entry `lib/markdown-worker.mjs`,
+ * specs/markdown-tool.md#parsing), created per call.
  *
  * Everything host-specific — the working directory, the file system, and the
  * host's file mutation queue — is a parameter, so every rule is testable
@@ -21,7 +22,6 @@ import type { AgentToolResult, ExtensionToolContext } from "@earendil-works/pi-c
 import { Text } from "@earendil-works/pi-tui";
 import { Type, type TSchema } from "typebox";
 import { errorCode, errorMessage, isPlainObject } from "./util.ts";
-import { typeStrippingOptions } from "./worker-options.ts";
 import {
   MARKDOWN_MAX_BYTES,
   PARSE_BUDGET_MS,
@@ -331,8 +331,8 @@ class CallWorker {
 
   private start(): Worker {
     if (this.worker !== undefined) return this.worker;
-    const workerUrl = new URL("./markdown-worker.ts", import.meta.url);
-    const worker = new Worker(workerUrl, typeStrippingOptions(workerUrl));
+    // The plain entry loads the worker's TypeScript through jiti (specs/markdown-tool.md#parsing).
+    const worker = new Worker(new URL("./markdown-worker.mjs", import.meta.url));
     worker.on("message", (message: unknown) => this.onMessage(message));
     worker.on("error", (error: unknown) => {
       this.pending?.({ kind: "failed", message: errorMessage(error) });
