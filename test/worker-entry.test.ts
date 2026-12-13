@@ -122,7 +122,10 @@ test("the Markdown worker keeps no transform cache without a session directory",
 test("the runtime answers a call from a parent whose flags would stop a worker that inherits them", async () => {
   // specs/markdown-tool.md#parsing: the worker starts with `execArgv` empty, not the host's flags.
   // The driver runs from this checkout with `--input-type=module`, a flag that is legal for its
-  // `--eval` input and stops a worker that inherits it before it loads anything.
+  // `--eval` input and stops a worker that inherits it before it loads anything. The session
+  // directory is one of this test's own, so the worker's transform cache writes there, not into
+  // the caller's session.
+  const driverSession = join(root, "driver-session");
   const driver = [
     'import { mkdtempSync, rmSync, writeFileSync } from "node:fs";',
     'import { tmpdir } from "node:os";',
@@ -140,9 +143,14 @@ test("the runtime answers a call from a parent whose flags would stop a worker t
   const { stdout } = await promisify(execFile)(
     process.execPath,
     ["--input-type=module", "--eval", driver],
-    { cwd: repo },
+    { cwd: repo, env: { ...process.env, PI_DENT_SESSION_DIR: driverSession } },
   );
   const outcome = JSON.parse(stdout) as { isError: boolean; text: string };
   assert.equal(outcome.isError, false, outcome.text);
   assert.match(outcome.text, /A/);
+  assert.notDeepEqual(
+    readdirSync(join(driverSession, "tmp", "jiti")),
+    [],
+    "the transform cache is in the session's directory",
+  );
 });
