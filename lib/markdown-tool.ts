@@ -331,8 +331,9 @@ class CallWorker {
 
   private start(): Worker {
     if (this.worker !== undefined) return this.worker;
-    // The plain entry loads the worker's TypeScript through jiti (specs/markdown-tool.md#parsing).
-    const worker = new Worker(new URL("./markdown-worker.mjs", import.meta.url));
+    // The plain entry loads the worker's TypeScript through jiti; `execArgv` empty keeps the
+    // host's flags out of the worker (specs/markdown-tool.md#parsing).
+    const worker = new Worker(new URL("./markdown-worker.mjs", import.meta.url), { execArgv: [] });
     worker.on("message", (message: unknown) => this.onMessage(message));
     worker.on("error", (error: unknown) => {
       this.pending?.({ kind: "failed", message: errorMessage(error) });

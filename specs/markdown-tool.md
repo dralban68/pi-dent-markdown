@@ -279,10 +279,11 @@ none ([CommonMark], Sections 4.4 to 4.6).
 > attribute, as in `## 5. Checks {#checks}`, and cites the section by that id.
 
 Parsing MUST run off the host's main thread, on a worker thread of the package. That worker MUST
-start from the plain JavaScript entry `lib/markdown-worker.mjs` and without `execArgv`: installed
-under `node_modules`, Node refuses to strip TypeScript types, and a host such as Electron may run
-the package from inside an asar archive, where module hooks passed through `execArgv` are not
-known to work. The entry loads the worker's TypeScript module through `jiti`, and `jiti` MUST be
+start from the plain JavaScript entry `lib/markdown-worker.mjs` with `execArgv` empty, not the
+host's flags: installed under `node_modules`, Node refuses to strip TypeScript types, and a host
+such as Electron may run the package from inside an asar archive, where module hooks passed
+through `execArgv` are not known to work, and a flag the host runs with can stop the worker before
+it loads anything. The entry loads the worker's TypeScript module through `jiti`, and `jiti` MUST be
 declared in `dependencies` at an exact version. The entry MUST keep `jiti`'s on-disk transform
 cache in the session's own directory, the `PI_DENT_SESSION_DIR` environment variable's directory,
 and keep none when that variable is unset: a cache in a temporary folder other users can write

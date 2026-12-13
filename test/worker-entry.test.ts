@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import {
   cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   readdirSync,
   rmSync,
   symlinkSync,
@@ -11,13 +13,14 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { promisify } from "node:util";
 import { Worker } from "node:worker_threads";
 
-// specs/markdown-tool.md#parsing: a worker starts from the plain JavaScript entry, without
-// `execArgv`, loads its TypeScript through jiti, and keeps the transform cache in the session's
-// own directory, none without one. The asar half of the entry rule can be checked only in the host
-// app (specs/markdown-tool.md#specification-gaps).
+// specs/markdown-tool.md#parsing: a worker starts from the plain JavaScript entry, with `execArgv`
+// empty, loads its TypeScript through jiti, and keeps the transform cache in the session's own
+// directory, none without one. The asar half of the entry rule can be checked only in the host app
+// (specs/markdown-tool.md#specification-gaps).
 
 const repo = fileURLToPath(new URL("..", import.meta.url));
 const root = mkdtempSync(join(tmpdir(), "worker-entry-"));
@@ -31,10 +34,18 @@ after(() => rmSync(root, { recursive: true, force: true }));
 function installedCopy(): string {
   const pkg = join(root, "node_modules", "pi-dent-markdown");
   if (existsSync(pkg)) return pkg;
-  mkdirSync(pkg, { recursive: true });
+  const manifest = JSON.parse(readFileSync(join(repo, "package.json"), "utf8")) as {
+    dependencies: Record<string, string>;
+  };
+  mkdirSync(join(pkg, "node_modules"), { recursive: true });
   cpSync(join(repo, "package.json"), join(pkg, "package.json"));
   cpSync(join(repo, "lib"), join(pkg, "lib"), { recursive: true });
-  symlinkSync(join(repo, "node_modules"), join(pkg, "node_modules"), "dir");
+  // The packages of `dependencies`, as a clean install holds them and nothing else
+  // (specs/markdown-tool.md#published-package); nothing outside this install writes into this
+  // node_modules.
+  for (const name of Object.keys(manifest.dependencies)) {
+    symlinkSync(join(repo, "node_modules", name), join(pkg, "node_modules", name), "dir");
+  }
   return pkg;
 }
 
@@ -49,7 +60,7 @@ const CHECK_JOB = {
   absolute: "",
 };
 
-/** The first message of a worker of the installed copy, started without loader flags. */
+/** The first message of a worker of the installed copy, started with `execArgv` empty. */
 async function firstMessage(env: { session?: string }): Promise<{
   spentMs: number;
   reply?: unknown;
@@ -97,7 +108,7 @@ test("the Markdown worker runs a job when the package is installed under node_mo
 
 test("the Markdown worker keeps no transform cache without a session directory", async () => {
   const pkg = installedCopy();
-  const message = await firstMessage({ session: undefined });
+  const message = await firstMessage({});
   assert.equal(message.failure, undefined);
   assert.deepEqual(message.reply, {
     text: "",
@@ -106,4 +117,32 @@ test("the Markdown worker keeps no transform cache without a session directory",
   });
   assert.deepEqual(readdirSync(sharedTmp), [], "no cache outside a session");
   assert.equal(existsSync(join(pkg, "node_modules", ".cache")), false, "no cache in the install");
+});
+
+test("the runtime answers a call from a parent whose flags would stop a worker that inherits them", async () => {
+  // specs/markdown-tool.md#parsing: the worker starts with `execArgv` empty, not the host's flags.
+  // The driver runs from this checkout with `--input-type=module`, a flag that is legal for its
+  // `--eval` input and stops a worker that inherits it before it loads anything.
+  const driver = [
+    'import { mkdtempSync, rmSync, writeFileSync } from "node:fs";',
+    'import { tmpdir } from "node:os";',
+    'import { join } from "node:path";',
+    `const { markdownRuntime } = await import(${JSON.stringify(pathToFileURL(join(repo, "index.ts")).href)});`,
+    "const runtime = markdownRuntime();",
+    'const dir = mkdtempSync(join(tmpdir(), "flag-driver-"));',
+    'writeFileSync(join(dir, "a.md"), "# A {#a}\\n\\nbody\\n");',
+    'const result = await runtime.execute({ params: { action: "outline", path: "a.md" }, cwd: dir, signal: undefined });',
+    "const first = result.content[0];",
+    'const text = first !== undefined && first.type === "text" ? first.text : "";',
+    "console.log(JSON.stringify({ isError: result.isError === true, text }));",
+    "rmSync(dir, { recursive: true, force: true });",
+  ].join("\n");
+  const { stdout } = await promisify(execFile)(
+    process.execPath,
+    ["--input-type=module", "--eval", driver],
+    { cwd: repo },
+  );
+  const outcome = JSON.parse(stdout) as { isError: boolean; text: string };
+  assert.equal(outcome.isError, false, outcome.text);
+  assert.match(outcome.text, /A/);
 });
