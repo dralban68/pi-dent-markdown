@@ -278,7 +278,15 @@ none ([CommonMark], Sections 4.4 to 4.6).
 > Note (non-normative): the dev repo standard ends every numbered heading of a spec with an id
 > attribute, as in `## 5. Checks {#checks}`, and cites the section by that id.
 
-Parsing MUST run off the host's main thread. The work one call runs off the main thread, its parses
+Parsing MUST run off the host's main thread, on a worker thread of the package. That worker MUST
+start from the plain JavaScript entry `lib/markdown-worker.mjs` and without `execArgv`: installed
+under `node_modules`, Node refuses to strip TypeScript types, and a host such as Electron may run
+the package from inside an asar archive, where module hooks passed through `execArgv` are not
+known to work. The entry loads the worker's TypeScript module through `jiti`, and `jiti` MUST be
+declared in `dependencies` at an exact version. The entry MUST keep `jiti`'s on-disk transform
+cache in the session's own directory, the `PI_DENT_SESSION_DIR` environment variable's directory,
+and keep none when that variable is unset: a cache in a temporary folder other users can write
+would run whatever they place there. The work one call runs off the main thread, its parses
 included, MUST NOT take more than 10000 ms in total; when they reach it, the call MUST end as a tool error with the text
 `<path> could not be parsed within 10000 ms; Markdown cannot handle this file` and MUST NOT
 write the file. A parse running when the tool-call signal aborts MUST stop within 100 ms and
@@ -962,6 +970,9 @@ shipped file makes at runtime resolves under a clean install, either to a packag
   call's read and its write is overwritten; the write is in place, so a crash during it can leave
   the file partly written.
 - Apart from parsing ([parsing](#parsing)), no bound is set on how soon an aborted call ends.
+- Whether the worker entry of [parsing](#parsing) works when a host runs the package from inside an
+  asar archive can be checked only end-to-end in the host app: this repository's tests run in
+  plain Node, which accepts `execArgv` hooks.
 - The characters of a line beyond its first 50000 cannot be read by `read`.
 - A heading written as HTML (`<h2>`) is not a heading of the document.
 - Of the heading attributes of pandoc and markdown-it-attrs, only a lone `{#<id>}` is an id
