@@ -280,10 +280,15 @@ none ([CommonMark], Sections 4.4 to 4.6).
 
 Parsing MUST run off the host's main thread, on a worker thread of the package. That worker MUST
 start from the plain JavaScript entry `lib/markdown-worker.mjs` with `execArgv` empty, not the
-host's flags: installed under `node_modules`, Node refuses to strip TypeScript types, and a host
+host's flags, unless the `PI_DENT_WORKER_EXECARGV` environment variable sets it: installed under `node_modules`, Node refuses to strip TypeScript types, and a host
 such as Electron may run the package from inside an asar archive, where module hooks passed
 through `execArgv` are not known to work, and a flag the host runs with can stop the worker before
-it loads anything. The entry loads the worker's TypeScript module through `jiti`, and `jiti` MUST be
+it loads anything. `PI_DENT_WORKER_EXECARGV` is read each time a worker starts. Unset, empty, or
+only whitespace, it leaves `execArgv` empty. Otherwise its value MUST parse as a JSON array of
+strings, and that array, in order and unchanged, is the worker's `execArgv`; a value that is not
+valid JSON or not an array of strings MUST fail the worker's start, and the call MUST end as a
+tool error whose text names `PI_DENT_WORKER_EXECARGV`, with no worker started and the file not
+written. Every worker thread of the package MUST take its `execArgv` from this one rule. The entry loads the worker's TypeScript module through `jiti`, and `jiti` MUST be
 declared in `dependencies` at an exact version. The entry MUST keep `jiti`'s on-disk transform
 cache in the session's own directory, the `PI_DENT_SESSION_DIR` environment variable's directory,
 and keep none when that variable is unset: a cache in a temporary folder other users can write
@@ -295,6 +300,10 @@ leave no work running: in the 200 ms that start 100 ms after the abort, the proc
 than 50 ms of CPU time. A parse of a document of about 128 KiB that repeats one construct, a
 paragraph in a block quote (`> a` and a blank line), a setext heading (`a` underlined with `=`),
 or a nested list (`- a` with ` - b`), MUST take less than 5000 ms on a developer machine.
+
+> Note (non-normative): `PI_DENT_WORKER_EXECARGV` lets a host that loads the package from a
+> virtual file system, as Node's `--experimental-vfs --vfs-load=<zip>` does, pass those flags
+> on so the worker can load its entry; every pi-dent package reads it the same way.
 
 > Note (non-normative): measured, the CPU time after an abort is under 1 ms, against about
 > 200 ms for a parse left running. The three parses each take 0.4 to 0.6 s with micromark 4.0.2
