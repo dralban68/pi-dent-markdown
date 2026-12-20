@@ -303,7 +303,8 @@ or a nested list (`- a` with ` - b`), MUST take less than 5000 ms on a developer
 
 > Note (non-normative): `PI_DENT_WORKER_EXECARGV` lets a host that loads the package from a
 > virtual file system, as Node's `--experimental-vfs --vfs-load=<zip>` does, pass those flags
-> on so the worker can load its entry; every pi-dent package reads it the same way.
+> on so the worker can load its entry; every pi-dent package reads it the same way (pi-dent-agent
+> `specs/package.md#worker-execargv`).
 
 > Note (non-normative): measured, the CPU time after an abort is under 1 ms, against about
 > 200 ms for a parse left running. The three parses each take 0.4 to 0.6 s with micromark 4.0.2
