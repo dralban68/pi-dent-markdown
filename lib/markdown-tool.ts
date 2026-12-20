@@ -22,6 +22,7 @@ import type { AgentToolResult, ExtensionToolContext } from "@earendil-works/pi-c
 import { Text } from "@earendil-works/pi-tui";
 import { Type, type TSchema } from "typebox";
 import { errorCode, errorMessage, isPlainObject } from "./util.ts";
+import { workerExecArgv } from "./worker-exec-argv.ts";
 import {
   MARKDOWN_MAX_BYTES,
   PARSE_BUDGET_MS,
@@ -291,7 +292,12 @@ class CallWorker {
   run(job: MarkdownJob, signal: AbortSignal | undefined): Promise<JobEnd> {
     if (signal?.aborted === true) return Promise.resolve({ kind: "aborted" });
     const remaining = Math.max(0, this.limitMs - this.spentMs);
-    const worker = this.start();
+    let worker: Worker;
+    try {
+      worker = this.start();
+    } catch (error) {
+      return Promise.resolve({ kind: "failed", message: errorMessage(error) });
+    }
     return new Promise<JobEnd>((done) => {
       let timer: ReturnType<typeof setTimeout> | undefined;
       const started = performance.now();
@@ -331,9 +337,12 @@ class CallWorker {
 
   private start(): Worker {
     if (this.worker !== undefined) return this.worker;
-    // The plain entry loads the worker's TypeScript through jiti; `execArgv` empty keeps the
-    // host's flags out of the worker (specs/markdown-tool.md#parsing).
-    const worker = new Worker(new URL("./markdown-worker.mjs", import.meta.url), { execArgv: [] });
+    // The plain entry loads the worker's TypeScript through jiti; `execArgv` comes from
+    // PI_DENT_WORKER_EXECARGV, empty when unset, and throws when it is invalid
+    // (specs/markdown-tool.md#parsing).
+    const worker = new Worker(new URL("./markdown-worker.mjs", import.meta.url), {
+      execArgv: workerExecArgv(),
+    });
     worker.on("message", (message: unknown) => this.onMessage(message));
     worker.on("error", (error: unknown) => {
       this.pending?.({ kind: "failed", message: errorMessage(error) });
