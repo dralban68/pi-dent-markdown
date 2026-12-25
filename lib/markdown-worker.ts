@@ -2,8 +2,8 @@
  * The worker thread of the `Markdown` tool (specs/markdown-tool.md#parsing):
  * it runs one job of a call at a time, charging its parses to the call's parse
  * clock, and posts back the reply or why there is none. `lib/markdown-tool.ts`
- * creates the thread for a call and terminates it when the call ends, on its
- * abort, or when the budget is reached.
+ * gives the thread to one call at a time, keeps it idle for the next, and
+ * terminates it on the call's abort, when the budget is reached, or idle too long.
  *
  * Protocol: a message `{ job, spentMs, limitMs }` is answered by
  * `{ spentMs, reply }`, by `{ spentMs, budget: true }` when the parses reach the

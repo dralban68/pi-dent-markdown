@@ -4,7 +4,7 @@
  * to 6 and 7). The checks, the results, and the structural edits are the pure
  * modules `lib/markdown-run.ts` and `lib/markdown-edit.ts`; the parses run on a
  * worker thread (`lib/markdown-worker.ts` through the plain entry `lib/markdown-worker.mjs`,
- * specs/markdown-tool.md#parsing), created per call.
+ * specs/markdown-tool.md#parsing), one per call, kept idle for the next.
  *
  * Everything host-specific — the working directory, the file system, and the
  * host's file mutation queue — is a parameter, so every rule is testable
@@ -272,6 +272,63 @@ function replyOf(value: unknown): MarkdownReply | undefined {
   };
 }
 
+/** How long the idle worker is kept, in milliseconds (specs/markdown-tool.md#parsing). */
+const WORKER_IDLE_MS = 60_000;
+
+/** The package's idle worker (specs/markdown-tool.md#parsing), with the `execArgv` it started with. */
+interface IdleWorker {
+  worker: Worker;
+  execArgv: string[];
+  timer: NodeJS.Timeout;
+  drop: () => void;
+}
+
+let idle: IdleWorker | undefined;
+
+/** Terminate a worker no call uses. */
+function discard(worker: Worker): void {
+  // Why: an `error` event with no listener would throw in the host, and no call is left to report it to.
+  worker.on("error", () => {});
+  void worker.terminate();
+}
+
+/** Take the idle worker for a call when it started with `execArgv`; one that did not is terminated. */
+function takeIdle(execArgv: string[]): Worker | undefined {
+  const kept = idle;
+  if (kept === undefined) return;
+  idle = undefined;
+  clearTimeout(kept.timer);
+  kept.worker.off("error", kept.drop).off("exit", kept.drop);
+  if (
+    kept.execArgv.length !== execArgv.length ||
+    kept.execArgv.some((flag, index) => flag !== execArgv[index])
+  ) {
+    discard(kept.worker);
+    return;
+  }
+  kept.worker.ref();
+  return kept.worker;
+}
+
+/** Keep a call's worker as the idle worker, or terminate it when there is one already. */
+function keepIdle(worker: Worker, execArgv: string[]): void {
+  if (idle !== undefined) {
+    discard(worker);
+    return;
+  }
+  const drop = (): void => {
+    if (idle?.worker !== worker) return;
+    clearTimeout(idle.timer);
+    idle = undefined;
+    void worker.terminate();
+  };
+  const timer = setTimeout(drop, WORKER_IDLE_MS);
+  timer.unref();
+  worker.on("error", drop).on("exit", drop);
+  worker.unref();
+  idle = { worker, execArgv, timer, drop };
+}
+
 /**
  * The worker thread of one call (specs/markdown-tool.md#parsing): the parses run there, off the
  * host's main thread, and the call's parse time is kept across its jobs. A job
@@ -282,7 +339,17 @@ class CallWorker {
   private readonly limitMs: number;
   private spentMs = 0;
   private worker: Worker | undefined;
+  private execArgv: string[] = [];
   private pending: ((end: JobEnd) => void) | undefined;
+  private readonly onReply = (message: unknown): void => this.onMessage(message);
+  private readonly onError = (error: unknown): void => {
+    if (this.pending === undefined) this.stop();
+    else this.pending({ kind: "failed", message: errorMessage(error) });
+  };
+  private readonly onExit = (): void => {
+    this.worker = undefined;
+    this.pending?.({ kind: "failed", message: "Markdown worker stopped" });
+  };
 
   constructor(limitMs: number) {
     this.limitMs = limitMs;
@@ -330,9 +397,16 @@ class CallWorker {
     return failure(end.message);
   }
 
-  /** End the call's thread. */
+  /** End the call: its worker, every job answered, becomes the idle worker; any other is terminated. */
   close(): void {
-    this.stop();
+    const worker = this.worker;
+    if (worker === undefined || this.pending !== undefined) {
+      this.stop();
+      return;
+    }
+    this.worker = undefined;
+    worker.off("message", this.onReply).off("error", this.onError).off("exit", this.onExit);
+    keepIdle(worker, this.execArgv);
   }
 
   private start(): Worker {
@@ -340,17 +414,11 @@ class CallWorker {
     // The plain entry loads the worker's TypeScript through jiti; `execArgv` comes from
     // PI_DENT_WORKER_EXECARGV, empty when unset, and throws when it is invalid
     // (specs/markdown-tool.md#parsing).
-    const worker = new Worker(new URL("./markdown-worker.mjs", import.meta.url), {
-      execArgv: workerExecArgv(),
-    });
-    worker.on("message", (message: unknown) => this.onMessage(message));
-    worker.on("error", (error: unknown) => {
-      this.pending?.({ kind: "failed", message: errorMessage(error) });
-    });
-    worker.on("exit", () => {
-      if (this.worker === worker) this.worker = undefined;
-      this.pending?.({ kind: "failed", message: "Markdown worker stopped" });
-    });
+    this.execArgv = workerExecArgv();
+    const worker =
+      takeIdle(this.execArgv) ??
+      new Worker(new URL("./markdown-worker.mjs", import.meta.url), { execArgv: this.execArgv });
+    worker.on("message", this.onReply).on("error", this.onError).on("exit", this.onExit);
     this.worker = worker;
     return worker;
   }
@@ -381,7 +449,9 @@ class CallWorker {
   private stop(): void {
     const worker = this.worker;
     this.worker = undefined;
-    void worker?.terminate();
+    if (worker === undefined) return;
+    worker.off("message", this.onReply).off("error", this.onError).off("exit", this.onExit);
+    discard(worker);
   }
 }
 

@@ -1,6 +1,6 @@
 /**
  * The `execArgv` of every worker thread of the package, from `PI_DENT_WORKER_EXECARGV`
- * (specs/markdown-tool.md#parsing): read each time a worker starts; unset, empty, or
+ * (specs/markdown-tool.md#parsing): read at the start of each call; unset, empty, or
  * only whitespace it is empty; otherwise it must be a JSON array of strings, kept in
  * order and unchanged. Anything else throws, so the worker does not start.
  */

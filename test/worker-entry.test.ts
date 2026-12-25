@@ -124,7 +124,8 @@ test("the runtime answers a call from a parent whose flags would stop a worker t
   // The driver runs from this checkout with `--input-type=module`, a flag that is legal for its
   // `--eval` input and stops a worker that inherits it before it loads anything. The session
   // directory is one of this test's own, so the worker's transform cache writes there, not into
-  // the caller's session.
+  // the caller's session. The driver ends with its call's worker idle, which does not keep it from
+  // exiting: `execFile` resolves only then.
   const driverSession = join(root, "driver-session");
   const driver = [
     'import { mkdtempSync, rmSync, writeFileSync } from "node:fs";',
