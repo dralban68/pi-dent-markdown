@@ -301,14 +301,18 @@ than 50 ms of CPU time. A parse of a document of about 128 KiB that repeats one 
 paragraph in a block quote (`> a` and a blank line), a setext heading (`a` underlined with `=`),
 or a nested list (`- a` with ` - b`), MUST take less than 5000 ms on a developer machine.
 
-A worker runs one call at a time, and calls that overlap run on a worker each. When a call ends
-with every job it gave its worker answered, that worker MUST stay started as the package's idle
-worker when the package holds none, and MUST be terminated otherwise; a call that ends by the
-budget, by the abort, or by a failure of its worker MUST terminate its worker. A call MUST run on
+A worker runs one call at a time, and calls that overlap run on a worker each. A job is one piece
+of work a call gives its worker: the check of its fields, or its work on the file. A job that ends
+by the budget, by the abort, or by a failure of its worker MUST terminate that worker. When a call
+ends, whatever its result, and its worker has answered every job the call gave it, that worker
+MUST stay started as the idle worker when there is none, and MUST be terminated otherwise. Each
+loaded instance of the package's module has its own idle worker, at most one. A call MUST run on
 the idle worker and start none when the idle worker started with the `execArgv` that
 `PI_DENT_WORKER_EXECARGV` gives the call; when it started with another, the call MUST terminate
-it and start a worker of its own. The idle worker MUST NOT keep the host process from exiting,
-and the package MUST terminate it once it has been idle for 60000 ms. A call's result MUST NOT
+it and start a worker of its own. The idle worker MUST NOT keep the host process from exiting. The
+package MUST set a timer of 60000 ms when a worker becomes idle and MUST terminate the worker when
+the timer fires; a call that takes the worker before then cancels the timer. A worker's start
+counts towards the 10000 ms of the call that starts it; apart from that, a call's result MUST NOT
 depend on whether its worker is new or was idle.
 
 > Note (non-normative): a worker's start loads its modules again, and without a session directory

@@ -339,7 +339,7 @@ class CallWorker {
   private readonly limitMs: number;
   private spentMs = 0;
   private worker: Worker | undefined;
-  private execArgv: string[] = [];
+  private execArgv: string[] | undefined;
   private pending: ((end: JobEnd) => void) | undefined;
   private readonly onReply = (message: unknown): void => this.onMessage(message);
   private readonly onError = (error: unknown): void => {
@@ -400,7 +400,7 @@ class CallWorker {
   /** End the call: its worker, every job answered, becomes the idle worker; any other is terminated. */
   close(): void {
     const worker = this.worker;
-    if (worker === undefined || this.pending !== undefined) {
+    if (worker === undefined || this.execArgv === undefined || this.pending !== undefined) {
       this.stop();
       return;
     }
@@ -414,10 +414,10 @@ class CallWorker {
     // The plain entry loads the worker's TypeScript through jiti; `execArgv` comes from
     // PI_DENT_WORKER_EXECARGV, empty when unset, and throws when it is invalid
     // (specs/markdown-tool.md#parsing).
-    this.execArgv = workerExecArgv();
+    const execArgv = (this.execArgv ??= workerExecArgv());
     const worker =
-      takeIdle(this.execArgv) ??
-      new Worker(new URL("./markdown-worker.mjs", import.meta.url), { execArgv: this.execArgv });
+      takeIdle(execArgv) ??
+      new Worker(new URL("./markdown-worker.mjs", import.meta.url), { execArgv });
     worker.on("message", this.onReply).on("error", this.onError).on("exit", this.onExit);
     this.worker = worker;
     return worker;
