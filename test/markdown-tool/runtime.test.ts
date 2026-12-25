@@ -300,10 +300,15 @@ test(
     const dir = tempDir();
     try {
       await promisify(execFile)("mkfifo", [join(dir, "pipe.md")]);
+      // Why: the bound is on the open, so the call before it leaves the idle worker
+      // (specs/markdown-tool.md#parsing) and no worker's start counts against it.
+      write(dir, "a.md", DOCUMENT);
+      const instance = runtime();
+      assert.equal((await call(instance, dir, { action: "outline", path: "a.md" })).isError, false);
       const ticks = setInterval(() => {}, 10);
       try {
         const started = performance.now();
-        const outcome = await call(runtime(), dir, { action: "outline", path: "pipe.md" });
+        const outcome = await call(instance, dir, { action: "outline", path: "pipe.md" });
         assert.equal(outcome.text, "pipe.md is not a regular file");
         assert.ok(performance.now() - started < 1000);
       } finally {
