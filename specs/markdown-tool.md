@@ -283,10 +283,10 @@ start from the plain JavaScript entry `lib/markdown-worker.mjs` with `execArgv` 
 host's flags, unless the `PI_DENT_WORKER_EXECARGV` environment variable sets it: installed under `node_modules`, Node refuses to strip TypeScript types, and a host
 such as Electron may run the package from inside an asar archive, where module hooks passed
 through `execArgv` are not known to work, and a flag the host runs with can stop the worker before
-it loads anything. `PI_DENT_WORKER_EXECARGV` is read each time a worker starts. Unset, empty, or
+it loads anything. `PI_DENT_WORKER_EXECARGV` is read at the start of each call. Unset, empty, or
 only whitespace, it leaves `execArgv` empty. Otherwise its value MUST parse as a JSON array of
 strings, and that array, in order and unchanged, is the worker's `execArgv`; a value that is not
-valid JSON or not an array of strings MUST fail the worker's start, and the call MUST end as a
+valid JSON or not an array of strings MUST fail the call before a worker runs any of it: the call MUST end as a
 tool error whose text names `PI_DENT_WORKER_EXECARGV`, with no worker started and the file not
 written. Every worker thread of the package MUST take its `execArgv` from this one rule. The entry loads the worker's TypeScript module through `jiti`, and `jiti` MUST be
 declared in `dependencies` at an exact version. The entry MUST keep `jiti`'s on-disk transform
@@ -300,6 +300,24 @@ leave no work running: in the 200 ms that start 100 ms after the abort, the proc
 than 50 ms of CPU time. A parse of a document of about 128 KiB that repeats one construct, a
 paragraph in a block quote (`> a` and a blank line), a setext heading (`a` underlined with `=`),
 or a nested list (`- a` with ` - b`), MUST take less than 5000 ms on a developer machine.
+
+A worker runs one call at a time, and calls that overlap run on a worker each. When a call ends
+with every job it gave its worker answered, that worker MUST stay started as the package's idle
+worker when the package holds none, and MUST be terminated otherwise; a call that ends by the
+budget, by the abort, or by a failure of its worker MUST terminate its worker. A call MUST run on
+the idle worker and start none when the idle worker started with the `execArgv` that
+`PI_DENT_WORKER_EXECARGV` gives the call; when it started with another, the call MUST terminate
+it and start a worker of its own. The idle worker MUST NOT keep the host process from exiting,
+and the package MUST terminate it once it has been idle for 60000 ms. A call's result MUST NOT
+depend on whether its worker is new or was idle.
+
+> Note (non-normative): a worker's start loads its modules again, and without a session directory
+> transforms them again, so a worker started for every call made every call pay that. Measured on
+> a developer machine, a call that starts its worker takes about 180 ms without a session directory
+> and about 40 ms with one; on the idle worker it takes under 1 ms plus its parse. The idle
+> worker's heap keeps what its calls left until V8 collects it: about 250 MB after twenty calls in
+> a row on a 110 KB document, about 90 MB with the calls a second apart; the 60000 ms bound is
+> what releases it.
 
 > Note (non-normative): `PI_DENT_WORKER_EXECARGV` lets a host that loads the package from a
 > virtual file system, as Node's `--experimental-vfs --vfs-load=<zip>` does, pass those flags
@@ -981,6 +999,8 @@ shipped file makes at runtime resolves under a clean install, either to a packag
   call's read and its write is overwritten; the write is in place, so a crash during it can leave
   the file partly written.
 - Apart from parsing ([parsing](#parsing)), no bound is set on how soon an aborted call ends.
+- The memory the idle worker of [parsing](#parsing) holds between calls has no bound; only the time
+  it holds it has one.
 - Whether the worker entry of [parsing](#parsing) works when a host runs the package from inside an
   asar archive can be checked only end-to-end in the host app: this repository's tests run in
   plain Node, which accepts `execArgv` hooks.
