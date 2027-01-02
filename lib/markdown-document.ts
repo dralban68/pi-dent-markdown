@@ -820,9 +820,15 @@ export interface AddressOutcome {
 export type MatchStep = 1 | 2 | 3 | 4;
 
 /**
+ * The runs of specs/markdown-tool.md#section-addresses: `ids` resolves id components by id
+ * attribute alone, `headings` is the four steps, `bareIds` the four steps once more with bare ids.
+ */
+type MatchRun = "ids" | "headings" | "bareIds";
+
+/**
  * True when a section's component matches a component at `step` (specs/markdown-tool.md#section-addresses).
- * With a line range (`ranged`), the section's own component loses its ` [<n>]`. With `idOnly`, an
- * id component matches only the heading's id attribute — the pass that resolves ids before slugs.
+ * With a line range (`ranged`), the section's own component loses its ` [<n>]`. In the
+ * `ids` run an id component matches only the heading's id attribute, before any slug.
  * `slugOfSection` runs when an id component needs the section's slug, and never otherwise.
  */
 function componentMatches(
@@ -831,20 +837,21 @@ function componentMatches(
   step: MatchStep,
   ranged: boolean,
   slugOfSection: (section: DocSection) => string | undefined,
-  idOnly: boolean,
+  run: MatchRun,
 ): boolean {
   const attribute = idAttributeOf(section.text);
-  if (step === 1) {
+  if (step === 1 || run === "bareIds") {
     const named = ID_COMPONENT.exec(component);
     if (named !== null) {
       const fragment = named[1] ?? "";
       if (attribute !== undefined && fragment === attribute.id) return true;
-      if (idOnly) return false;
+      if (run === "ids") return false;
       // An id component never matches a section by its heading text: the fragment names an
       // issued string, so `# Foo` beside `# #foo` resolves to Foo, not to both.
       return fragment === slugOfSection(section);
     }
   }
+  if (run === "bareIds" && component === attribute?.id) return true;
   // The component as it is, and without the heading's id attribute, its ` [<n>]` kept.
   const titles = [section.component];
   if (attribute !== undefined) {
@@ -882,7 +889,7 @@ function ancestorsMatch(
   components: readonly string[],
   step: MatchStep,
   slugOfSection: (section: DocSection) => string | undefined,
-  idOnly: boolean,
+  run: MatchRun,
 ): boolean {
   const ancestors = ancestorsOf(model, index);
   let position = 0;
@@ -893,7 +900,7 @@ function ancestorsMatch(
       position += 1;
       if (
         ancestor !== undefined &&
-        componentMatches(ancestor, component, step, false, slugOfSection, idOnly)
+        componentMatches(ancestor, component, step, false, slugOfSection, run)
       ) {
         found = true;
         break;
@@ -907,8 +914,8 @@ function ancestorsMatch(
 /**
  * The sections an address names, in the steps of specs/markdown-tool.md#section-addresses: when
  * the address holds an id component, its id attributes resolve first, across all sections; the
- * first step after that which matches any section decides. `(preamble)` and `(document)` are not
- * addresses here; a caller handles them first.
+ * first step after that which matches any section decides, bare ids matching only in a second run.
+ * `(preamble)` and `(document)` are not addresses here; a caller handles them first.
  */
 export function matchAddress(
   model: DocModel,
@@ -926,17 +933,17 @@ export function matchAddress(
   let allocation: SlugAllocation | undefined;
   const slugOfSection = (section: DocSection): string | undefined =>
     (allocation ??= slugAllocation(model)).bySection.get(section.index);
-  const collect = (step: MatchStep, idOnly: boolean): number[] => {
+  const collect = (step: MatchStep, run: MatchRun): number[] => {
     const matches: number[] = [];
     for (const section of model.sections) {
       if (range !== undefined) {
         const span = spanOf(section.index);
         if (span === undefined || span.start !== range.start || span.end !== range.end) continue;
       }
-      if (!componentMatches(section, term, step, range !== undefined, slugOfSection, idOnly)) {
+      if (!componentMatches(section, term, step, range !== undefined, slugOfSection, run)) {
         continue;
       }
-      if (!ancestorsMatch(model, section.index, others, step, slugOfSection, idOnly)) continue;
+      if (!ancestorsMatch(model, section.index, others, step, slugOfSection, run)) continue;
       matches.push(section.index);
     }
     return matches;
@@ -945,15 +952,17 @@ export function matchAddress(
   // sections, before any slug matches (specs/markdown-tool.md#section-addresses):
   // `# Alias {#foo}` beside `# Foo` resolves to Alias, not to both.
   if (parts.some((part) => isIdComponent(part))) {
-    const matches = collect(1, true);
+    const matches = collect(1, "ids");
     if (matches.length > 0) {
       return { section: matches.length === 1 ? matches[0] : undefined, matches, step: 1 };
     }
   }
-  for (const step of [1, 2, 3, 4] as const) {
-    const matches = collect(step, false);
-    if (matches.length > 0) {
-      return { section: matches.length === 1 ? matches[0] : undefined, matches, step };
+  for (const run of ["headings", "bareIds"] as const) {
+    for (const step of [1, 2, 3, 4] as const) {
+      const matches = collect(step, run);
+      if (matches.length > 0) {
+        return { section: matches.length === 1 ? matches[0] : undefined, matches, step };
+      }
     }
   }
   return { section: undefined, matches: [], step: undefined };

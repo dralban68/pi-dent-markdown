@@ -407,8 +407,13 @@ matches when either does. At step 1 an id component matches only a section whose
 attribute holds its id or whose slug is the component's fragment; through an id component, no
 section is matched by its heading text.
 
-In an `edit` call, an operation's address without a line range, whose last component is not an
-id component, that resolves to a section `S`
+When the four steps match no section, they run once more, in order, and in this second run a
+component also matches, at every step, a section whose heading's id attribute holds an id equal to
+it, compared exactly, and an id component matches at every step as at step 1. A heading's slug is
+matched only through an id component.
+
+In an `edit` call, an operation's address without a line range, whose last component is neither an
+id component nor the id of `S`'s id attribute, that resolves to a section `S`
 MUST be rejected when an earlier operation of the call gave `S` its name by renumbering
 ([renumbering](#renumbering)) and another heading of the file before the call had that name. The name is `S`'s heading text without its id attribute, which another heading has when its own
 is the same, when the address resolves at step 1 or 2, and `S`'s number when it resolves at step 4 with a last

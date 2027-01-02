@@ -528,7 +528,7 @@ function collidesOnRenumbering(
   const parts = parseAddress(value).components;
   const last = parts[parts.length - 1] ?? "";
   // An id names its section whatever renumbering did (specs/markdown-tool.md#section-addresses).
-  if (isIdComponent(last)) return false;
+  if (isIdComponent(last) || last === idAttributeOf(section.text)?.id) return false;
   const byText = step === 1 || step === 2;
   const name = withoutIdAttribute(section.text);
   const byNumber = step === 4 && numberOfComponent(last) !== undefined;

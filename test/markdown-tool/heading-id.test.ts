@@ -240,3 +240,109 @@ test("specs/markdown-tool.md#section-addresses: two headings with the same id at
   const outcome = await addressOf(text, "#dup");
   assert.match(outcome.error ?? "", /^section "#dup" matches 2 sections in /);
 });
+
+test("specs/markdown-tool.md#section-addresses: a bare id names the section whose heading holds it", async () => {
+  const text = [
+    "# D",
+    "",
+    "## 4. Rules {#session-rules}",
+    "",
+    "### 4.1 More {#more-rules}",
+    "",
+  ].join("\n");
+  const rules = "D > 4. Rules {#session-rules}";
+  const more = `${rules} > 4.1 More {#more-rules}`;
+  for (const [section, address] of [
+    ["session-rules", rules],
+    ["D > session-rules", rules],
+    ["session-rules > 4.1", more],
+    ["session-rules > more-rules", more],
+    ["#session-rules > more-rules", more],
+    ["#session-rules > 4.1", more],
+    ["#d > more-rules", more],
+  ] as const) {
+    assert.deepEqual(await addressOf(text, section), { address, error: undefined }, section);
+  }
+  const dir = tempDir();
+  try {
+    const name = write(dir, "a.md", text);
+    const outcome = await call(runtime(), dir, {
+      action: "read",
+      path: name,
+      sections: ["session-rules", "more-rules"],
+    });
+    assert.equal(outcome.isError, false, outcome.text);
+  } finally {
+    cleanupRoots();
+  }
+});
+
+test("specs/markdown-tool.md#section-addresses: a bare id is compared exactly, and a bare slug names nothing", async () => {
+  const text = ["# Plain Title", "", "## 4. Rules {#session-rules}", ""].join("\n");
+  for (const section of ["missing-rules", "Session-Rules", "session", "plain-title"]) {
+    const { error } = await addressOf(text, section);
+    assert.ok((error ?? "").startsWith(`no section "${section}" in `), `${section}: ${error}`);
+  }
+});
+
+test("specs/markdown-tool.md#section-addresses: a heading text matches before a bare id, which its # still names", async () => {
+  const text = ["# Overview {#intro}", "", "t", "", "# 2. Intro {#start}", "", "t", ""].join("\n");
+  assert.deepEqual(await addressOf(text, "intro"), {
+    address: "2. Intro {#start}",
+    error: undefined,
+  });
+  assert.deepEqual(await addressOf(text, "#intro"), {
+    address: "Overview {#intro}",
+    error: undefined,
+  });
+});
+
+test("specs/markdown-tool.md#section-addresses: an exact heading text under a bare id matches before a looser one", async () => {
+  const text = ["# A {#alpha}", "", "## 1.1 Examples", "", "## 1.2 Examples", ""].join("\n");
+  assert.deepEqual(await addressOf(text, "alpha > 1.2 Examples"), {
+    address: "A {#alpha} > 1.2 Examples",
+    error: undefined,
+  });
+});
+
+test("specs/markdown-tool.md#section-addresses: a bare id held by two headings is ambiguous", async () => {
+  const text = ["# A {#dup}", "", "t", "", "# B {#dup}", "", "t", ""].join("\n");
+  assert.match((await addressOf(text, "dup")).error ?? "", /^section "dup" matches 2 sections in /);
+});
+
+test("specs/markdown-tool.md#section-addresses: an edit takes a bare id as section and at", async () => {
+  const text = ["# D", "", "## 1. A {#first}", "", "## 2. B {#second}", ""].join("\n");
+  const outcome = await edit(text, [
+    { op: "move", section: "first", position: "after", at: "second" },
+    { op: "rename", section: "first", heading: "Alpha" },
+  ]);
+  assert.equal(outcome.isError, false, outcome.text);
+  assert.equal(
+    outcome.file,
+    ["# D", "", "## 1. B {#second}", "", "## 2. Alpha {#first}", ""].join("\n"),
+  );
+});
+
+test("specs/markdown-tool.md#section-addresses: a bare id as ancestor keeps the renumbering collision", async () => {
+  const text = [
+    "# 3. A {#alpha}",
+    "",
+    "## 3.1 Examples",
+    "",
+    "old",
+    "",
+    "# 4. B {#beta}",
+    "",
+    "## 4.1 Examples",
+    "",
+    "moved",
+    "",
+  ].join("\n");
+  const move = { op: "move", section: "4.1", position: "first", at: "alpha" };
+  for (const section of ["alpha > 3.1 Examples", "alpha > 3.1"]) {
+    const outcome = await edit(text, [move, { op: "delete", section }]);
+    assert.equal(outcome.isError, true, section);
+    assert.match(outcome.text, /now names .*3\.1 Examples, renumbered by operation 0/);
+    assert.equal(outcome.file, text);
+  }
+});
