@@ -269,9 +269,12 @@ test("specs/markdown-tool.md#section-addresses: a bare id names the section whos
     const outcome = await call(runtime(), dir, {
       action: "read",
       path: name,
-      sections: ["session-rules", "more-rules"],
+      sections: ["more-rules", "session-rules"],
     });
     assert.equal(outcome.isError, false, outcome.text);
+    const first = outcome.text.indexOf(`${more} · lines`);
+    const second = outcome.text.indexOf(`${rules} · lines`);
+    assert.ok(first >= 0 && second > first, outcome.text);
   } finally {
     cleanupRoots();
   }
@@ -286,15 +289,14 @@ test("specs/markdown-tool.md#section-addresses: a bare id is compared exactly, a
 });
 
 test("specs/markdown-tool.md#section-addresses: a heading text matches before a bare id, which its # still names", async () => {
-  const text = ["# Overview {#intro}", "", "t", "", "# 2. Intro {#start}", "", "t", ""].join("\n");
-  assert.deepEqual(await addressOf(text, "intro"), {
-    address: "2. Intro {#start}",
-    error: undefined,
-  });
-  assert.deepEqual(await addressOf(text, "#intro"), {
-    address: "Overview {#intro}",
-    error: undefined,
-  });
+  for (const heading of ["intro", "2. Intro {#start}"]) {
+    const text = ["# Overview {#intro}", "", "t", "", `# ${heading}`, "", "t", ""].join("\n");
+    assert.deepEqual(await addressOf(text, "intro"), { address: heading, error: undefined });
+    assert.deepEqual(await addressOf(text, "#intro"), {
+      address: "Overview {#intro}",
+      error: undefined,
+    });
+  }
 });
 
 test("specs/markdown-tool.md#section-addresses: an exact heading text under a bare id matches before a looser one", async () => {
@@ -310,8 +312,10 @@ test("specs/markdown-tool.md#section-addresses: a bare id held by two headings i
   assert.match((await addressOf(text, "dup")).error ?? "", /^section "dup" matches 2 sections in /);
 });
 
-test("specs/markdown-tool.md#section-addresses: an edit takes a bare id as section and at", async () => {
-  const text = ["# D", "", "## 1. A {#first}", "", "## 2. B {#second}", ""].join("\n");
+test("specs/markdown-tool.md#section-addresses: an edit takes a bare id as section and at, exempt from the renumbering collision", async () => {
+  const text = ["# D", "", "## 1. Examples {#first}", "", "## 2. Examples {#second}", ""].join(
+    "\n",
+  );
   const outcome = await edit(text, [
     { op: "move", section: "first", position: "after", at: "second" },
     { op: "rename", section: "first", heading: "Alpha" },
@@ -319,7 +323,7 @@ test("specs/markdown-tool.md#section-addresses: an edit takes a bare id as secti
   assert.equal(outcome.isError, false, outcome.text);
   assert.equal(
     outcome.file,
-    ["# D", "", "## 1. B {#second}", "", "## 2. Alpha {#first}", ""].join("\n"),
+    ["# D", "", "## 1. Examples {#second}", "", "## 2. Alpha {#first}", ""].join("\n"),
   );
 });
 
